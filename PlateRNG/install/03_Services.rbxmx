@@ -1,0 +1,2939 @@
+<?xml version="1.0" encoding="utf-8"?>
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+  <External>null</External>
+  <External>nil</External>
+  <Item class="Folder" referent="RBX0000">
+    <Properties>
+      <string name="Name">Services</string>
+    </Properties>
+    <Item class="ModuleScript" referent="RBX0001">
+      <Properties>
+        <string name="Name">DataService</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    DataService.luau
+    -----------------------------------------------------------------------
+    Загрузка, миграция, автосохранение и очистка профилей.
+
+    Схема профиля версионируется. Все значения проходят санитизацию:
+    битые/подделанные данные не должны ломать сервер.
+
+    ВАЖНО: перед публикацией включите Studio → Game Settings → Security →
+    Enable Studio Access to API Services, иначе DataStore работает только
+    в mock-режиме внутри Studio.
+--]]
+
+local DataStoreService = game:GetService("DataStoreService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Util = require(Shared.Util)
+local QuestData = require(Shared.QuestData)
+
+local DataService = {}
+
+local PROFILE_VERSION = 1
+
+local profiles = {}   -- [userId] = { data, dirty, mock, saving, loadedAt }
+local loading = {}    -- [userId] = true
+local sessionId = Util.GenerateId("server")
+local warnedMock = false
+
+local store = nil
+do
+    local ok, result = pcall(function()
+        return DataStoreService:GetDataStore(Config.Meta.DataStoreName, Config.Meta.DataStoreScope)
+    end)
+    if ok then
+        store = result
+    else
+        warn("[DataService] Не удалось получить DataStore: " .. tostring(result))
+    end
+end
+
+local function defaultRarityCounts()
+    local counts = {}
+    for _, rarityId in ipairs(Config.RarityOrder) do
+        counts[rarityId] = 0
+    end
+    return counts
+end
+
+local function newProfile()
+    return {
+        version = PROFILE_VERSION,
+        money = Config.Player.StartingMoney,
+        luckLevel = 0,
+        speedLevel = 0,
+        slotLevel = 0,
+        inventory = {},
+        equipped = {
+            head = nil,
+            wall = nil,
+        },
+        stats = {
+            totalRolls = 0,
+            totalSold = 0,
+            totalEarned = 0,
+            totalSpent = 0,
+            rarityCounts = defaultRarityCounts(),
+            bestRarity = "common",
+            totalBlat = 0,
+            questsCompleted = 0,
+            startedAt = os.time(),
+        },
+        quest = {
+            index = 1,
+            accepted = false,
+            progress = 0,
+            claimed = {},
+        },
+        zone = Config.Player.StartingZone,
+        settings = {
+            autoSell = false,
+            effects = true,
+        },
+        flags = {
+            tutorialDone = false,
+        },
+        boosts = {
+            megaLuckUntil = 0,
+        },
+        purchases = {},
+        _meta = {
+            created = os.time(),
+            savedAt = 0,
+            session = "",
+        },
+    }
+end
+
+local function clampNumber(value, minValue, maxValue, fallback)
+    local number = tonumber(value)
+    if not number or number ~= number then
+        return fallback
+    end
+    if number < minValue then
+        return minValue
+    end
+    if number > maxValue then
+        return maxValue
+    end
+    return number
+end
+
+local function sanitizePlate(raw)
+    if type(raw) ~= "table" then
+        return nil
+    end
+    if type(raw.id) ~= "string" or type(raw.main) ~= "string" or type(raw.region) ~= "string" then
+        return nil
+    end
+    if not Config.Rarities[raw.rarity] then
+        return nil
+    end
+
+    return {
+        id = raw.id,
+        main = string.sub(raw.main, 1, 32),
+        region = string.sub(raw.region, 1, 8),
+        code = string.sub(type(raw.code) == "string" and raw.code or (raw.main .. " " .. raw.region), 1, 48),
+        rarity = raw.rarity,
+        rolledAt = clampNumber(raw.rolledAt, 0, os.time() + 86400, os.time()),
+        flavor = type(raw.flavor) == "string" and string.sub(raw.flavor, 1, 64) or nil,
+    }
+end
+
+local function sanitizeProfile(raw)
+    local data = newProfile()
+    if type(raw) ~= "table" then
+        return data
+    end
+
+    data.version = PROFILE_VERSION
+    data.money = clampNumber(raw.money, 0, Config.Player.MaxMoney, Config.Player.StartingMoney)
+    data.luckLevel = Util.ClampInt(raw.luckLevel, 0, Config.Upgrades.luck.maxLevel, 0)
+    data.speedLevel = Util.ClampInt(raw.speedLevel, 0, Config.Upgrades.speed.maxLevel, 0)
+    data.slotLevel = Util.ClampInt(raw.slotLevel, 0, Config.Upgrades.slots.maxLevel, 0)
+    data.zone = Util.ClampInt(raw.zone, 1, #Config.Zones, Config.Player.StartingZone)
+
+    -- Инвентарь
+    local seen = {}
+    if type(raw.inventory) == "table" then
+        for _, rawPlate in ipairs(raw.inventory) do
+            local plate = sanitizePlate(rawPlate)
+            if plate and not seen[plate.id] then
+                seen[plate.id] = true
+                table.insert(data.inventory, plate)
+            end
+            if #data.inventory >= Config.Meta.MaxInventoryHardCap then
+                break
+            end
+        end
+    end
+
+    -- Надетые номера проверяем по фактическому инвентарю
+    local equipped = type(raw.equipped) == "table" and raw.equipped or {}
+    data.equipped.head = nil
+    data.equipped.wall = nil
+    if type(equipped.head) == "string" and seen[equipped.head] then
+        data.equipped.head = equipped.head
+    end
+    if type(equipped.wall) == "string" and seen[equipped.wall] then
+        data.equipped.wall = equipped.wall
+    end
+
+    -- Статистика
+    if type(raw.stats) == "table" then
+        data.stats.totalRolls = Util.ClampInt(raw.stats.totalRolls, 0, 1e9, 0)
+        data.stats.totalSold = Util.ClampInt(raw.stats.totalSold, 0, 1e9, 0)
+        data.stats.totalEarned = clampNumber(raw.stats.totalEarned, 0, Config.Player.MaxMoney, 0)
+        data.stats.totalSpent = clampNumber(raw.stats.totalSpent, 0, Config.Player.MaxMoney, 0)
+        data.stats.totalBlat = Util.ClampInt(raw.stats.totalBlat, 0, 1e9, 0)
+        data.stats.questsCompleted = Util.ClampInt(raw.stats.questsCompleted, 0, #QuestData.Quests, 0)
+        data.stats.startedAt = clampNumber(raw.stats.startedAt, 0, os.time() + 86400, os.time())
+        if Config.Rarities[raw.stats.bestRarity] then
+            data.stats.bestRarity = raw.stats.bestRarity
+        end
+        if type(raw.stats.rarityCounts) == "table" then
+            for _, rarityId in ipairs(Config.RarityOrder) do
+                data.stats.rarityCounts[rarityId] = Util.ClampInt(raw.stats.rarityCounts[rarityId], 0, 1e9, 0)
+            end
+        end
+    end
+
+    -- Квесты
+    if type(raw.quest) == "table" then
+        local maxIndex = #QuestData.Quests + 1
+        data.quest.index = Util.ClampInt(raw.quest.index, 1, maxIndex, 1)
+        data.quest.accepted = raw.quest.accepted == true
+        if data.quest.index > #QuestData.Quests then
+            data.quest.accepted = false
+            data.quest.progress = 0
+        end
+
+        local quest = QuestData.Quests[data.quest.index]
+        local maxGoal = quest and quest.goal or 0
+        data.quest.progress = Util.ClampInt(raw.quest.progress, 0, math.max(1, maxGoal), 0)
+
+        if type(raw.quest.claimed) == "table" then
+            local known = {}
+            for _, questEntry in ipairs(QuestData.Quests) do
+                known[questEntry.id] = true
+            end
+            local seenClaims = {}
+            for _, questId in ipairs(raw.quest.claimed) do
+                if type(questId) == "string" and known[questId] and not seenClaims[questId] then
+                    seenClaims[questId] = true
+                    table.insert(data.quest.claimed, questId)
+                end
+            end
+        end
+    end
+
+    -- Настройки и флаги
+    if type(raw.settings) == "table" then
+        data.settings.autoSell = raw.settings.autoSell == true
+        data.settings.effects = raw.settings.effects ~= false
+    end
+    if type(raw.flags) == "table" then
+        data.flags.tutorialDone = raw.flags.tutorialDone == true
+    end
+
+    -- Бусты
+    if type(raw.boosts) == "table" then
+        data.boosts.megaLuckUntil = clampNumber(
+            raw.boosts.megaLuckUntil,
+            0,
+            os.time() + Config.Luck.MegaPotion.MaxStackSeconds,
+            0
+        )
+    end
+
+    -- История покупок (идемпотентность ProcessReceipt)
+    if type(raw.purchases) == "table" then
+        local count = 0
+        for purchaseId, purchasedAt in pairs(raw.purchases) do
+            if type(purchaseId) == "string" and type(purchasedAt) == "number" then
+                data.purchases[purchaseId] = purchasedAt
+                count = count + 1
+            end
+        end
+        while count > 60 do
+            local oldestId = nil
+            local oldestTime = math.huge
+            for purchaseId, purchasedAt in pairs(data.purchases) do
+                if purchasedAt < oldestTime then
+                    oldestId = purchaseId
+                    oldestTime = purchasedAt
+                end
+            end
+            if oldestId then
+                data.purchases[oldestId] = nil
+                count = count - 1
+            else
+                break
+            end
+        end
+    end
+
+    if type(raw._meta) == "table" then
+        data._meta.created = clampNumber(raw._meta.created, 0, os.time() + 86400, os.time())
+    end
+
+    return data
+end
+
+local function loadWithRetries(key)
+    if not store then
+        return false, "no_store"
+    end
+
+    local attempts = Config.Meta.SaveAttempts
+    if RunService:IsStudio() then
+        attempts = 1
+    end
+
+    local lastError
+    for attempt = 1, attempts do
+        local ok, result = pcall(function()
+            return store:GetAsync(key)
+        end)
+        if ok then
+            return true, result
+        end
+        lastError = result
+        if attempt < attempts then
+            task.wait(Config.Meta.SaveRetryDelay * attempt)
+        end
+    end
+    return false, lastError
+end
+
+function DataService.KeyFor(player)
+    return "u_" .. tostring(player.UserId)
+end
+
+function DataService.Load(player)
+    local userId = player.UserId
+
+    local existing = profiles[userId]
+    if existing then
+        return existing.data
+    end
+
+    if loading[userId] then
+        local waited = 0
+        while loading[userId] and waited < 30 do
+            task.wait(0.2)
+            waited = waited + 0.2
+        end
+        local waitedProfile = profiles[userId]
+        return waitedProfile and waitedProfile.data or nil
+    end
+
+    loading[userId] = true
+    local key = DataService.KeyFor(player)
+    local raw = nil
+    local mock = false
+
+    if store then
+        local ok, result = loadWithRetries(key)
+        if ok then
+            raw = result
+        elseif RunService:IsStudio() and Config.Meta.AllowMockDataStoreInStudio then
+            mock = true
+            if not warnedMock then
+                warnedMock = true
+                warn("[DataService] DataStore недоступен. Включи Game Settings → Security → Enable Studio Access to API Services. Сейчас включён mock-режим (без сохранения).")
+            end
+        else
+            loading[userId] = nil
+            player:Kick("Не удалось загрузить сохранение. Зайди ещё раз через минуту.")
+            return nil
+        end
+    else
+        if RunService:IsStudio() and Config.Meta.AllowMockDataStoreInStudio then
+            mock = true
+        else
+            loading[userId] = nil
+            player:Kick("Сохранения временно недоступны. Попробуй позже.")
+            return nil
+        end
+    end
+
+    local data = sanitizeProfile(raw)
+    profiles[userId] = {
+        data = data,
+        dirty = false,
+        mock = mock,
+        saving = false,
+        loadedAt = os.time(),
+    }
+
+    loading[userId] = nil
+    return data
+end
+
+function DataService.Get(player)
+    local profile = profiles[player.UserId]
+    if profile then
+        return profile.data
+    end
+    return nil
+end
+
+function DataService.IsLoaded(player)
+    return profiles[player.UserId] ~= nil
+end
+
+function DataService.IsMock(player)
+    local profile = profiles[player.UserId]
+    return profile ~= nil and profile.mock == true
+end
+
+function DataService.MarkDirty(player)
+    local profile = profiles[player.UserId]
+    if profile then
+        profile.dirty = true
+    end
+end
+
+function DataService.Save(player, force)
+    local profile = profiles[player.UserId]
+    if not profile then
+        return false
+    end
+
+    if profile.mock then
+        profile.dirty = false
+        return true
+    end
+
+    if not store then
+        return false
+    end
+
+    if profile.saving then
+        return false
+    end
+
+    if not profile.dirty and not force then
+        return true
+    end
+
+    profile.saving = true
+
+    local payload = Util.DeepCopy(profile.data)
+    payload.version = PROFILE_VERSION
+    payload._session = sessionId
+    payload._savedAt = os.time()
+    payload._meta = payload._meta or {}
+    payload._meta.savedAt = os.time()
+    payload._meta.session = sessionId
+
+    local ok = false
+    local lastError = nil
+
+    for attempt = 1, Config.Meta.SaveAttempts do
+        local success, result = pcall(function()
+            return store:UpdateAsync(DataService.KeyFor(player), function(oldData)
+                if type(oldData) == "table"
+                    and type(oldData._session) == "string"
+                    and oldData._session ~= sessionId
+                    and type(oldData._savedAt) == "number"
+                    and oldData._savedAt > profile.loadedAt
+                then
+                    -- Другая сессия сохранилась позже нашей загрузки: не затираем.
+                    return nil
+                end
+                return payload
+            end)
+        end)
+
+        if success then
+            if result == nil then
+                lastError = "session_conflict"
+                break
+            end
+            ok = true
+            break
+        end
+
+        lastError = result
+        if attempt < Config.Meta.SaveAttempts then
+            task.wait(Config.Meta.SaveRetryDelay * attempt)
+        end
+    end
+
+    profile.saving = false
+
+    if ok then
+        profile.dirty = false
+        profile.lastSave = os.time()
+    else
+        warn("[DataService] Не удалось сохранить " .. player.Name .. ": " .. tostring(lastError))
+    end
+
+    return ok
+end
+
+function DataService.Release(player)
+    local profile = profiles[player.UserId]
+    if not profile then
+        return
+    end
+
+    -- Даём текущему автосейву завершиться, чтобы не потерять последние изменения.
+    local waited = 0
+    while profile.saving and waited < 8 do
+        task.wait(0.25)
+        waited = waited + 0.25
+    end
+
+    DataService.Save(player, true)
+    profiles[player.UserId] = nil
+    loading[player.UserId] = nil
+end
+
+function DataService.SaveAll()
+    for _, player in ipairs(game:GetService("Players"):GetPlayers()) do
+        if profiles[player.UserId] then
+            local currentPlayer = player
+            task.spawn(function()
+                DataService.Save(currentPlayer, true)
+            end)
+        end
+    end
+end
+
+return DataService
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0002">
+      <Properties>
+        <string name="Name">EconomyService</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    EconomyService.luau
+    Деньги, удача, кулдаун, слоты, цены продажи и покупка улучшений.
+    Все расчёты — серверные. Клиент получает только результат в snapshot.
+--]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+
+local EconomyService = {}
+
+local LEVEL_FIELDS = {
+    speed = "speedLevel",
+    luck = "luckLevel",
+    slots = "slotLevel",
+}
+
+function EconomyService.GetZone(data)
+    local zoneIndex = math.clamp(tonumber(data.zone) or 1, 1, #Config.Zones)
+    return Config.Zones[zoneIndex], zoneIndex
+end
+
+function EconomyService.GetBoost(data, now)
+    local currentTime = now or os.time()
+    local untilTime = tonumber(data.boosts and data.boosts.megaLuckUntil) or 0
+    local active = untilTime > currentTime
+
+    return {
+        active = active,
+        secondsLeft = math.max(0, untilTime - currentTime),
+        luckBonus = active and Config.Luck.MegaPotion.LuckBonus or 0,
+        blatMultiplier = active and Config.Luck.MegaPotion.BlatWeightMultiplier or 1,
+    }
+end
+
+function EconomyService.GetLuck(data, passes)
+    local zone = EconomyService.GetZone(data)
+    local luck = Config.Luck.Base + (data.luckLevel or 0) * Config.Luck.PerLuckLevel + zone.luckBonus
+
+    local boost = EconomyService.GetBoost(data)
+    if boost.active then
+        luck = luck + boost.luckBonus
+    end
+
+    if passes and passes.luck then
+        luck = luck * Config.Luck.GamepassMultiplier
+    end
+
+    return math.floor(luck * 100 + 0.5) / 100
+end
+
+function EconomyService.GetCooldown(data)
+    local level = math.clamp(tonumber(data.speedLevel) or 0, 0, Config.Upgrades.speed.maxLevel)
+    return math.max(
+        Config.Rolling.MinCooldown,
+        Config.Rolling.BaseCooldown - level * Config.Rolling.CooldownPerSpeedLevel
+    )
+end
+
+function EconomyService.GetSlots(data)
+    local level = math.clamp(tonumber(data.slotLevel) or 0, 0, Config.Upgrades.slots.maxLevel)
+    local slots = Config.Rolling.BaseSlots + level * Config.Rolling.SlotsPerSlotLevel
+    return math.min(slots, Config.Meta.MaxInventoryHardCap)
+end
+
+function EconomyService.GetSellPrice(plate, data, passes)
+    if type(plate) ~= "table" then
+        return 0
+    end
+
+    local rarity = Config.Rarities[plate.rarity]
+    if not rarity then
+        return 0
+    end
+
+    local zone = EconomyService.GetZone(data)
+    local price = rarity.sellPrice * (1 + zone.moneyBonus)
+
+    if passes and passes.vip then
+        price = price * Config.Economy.VIPMoneyMultiplier
+    end
+
+    return math.max(1, math.floor(price))
+end
+
+function EconomyService.AddMoney(data, amount)
+    local value = tonumber(amount) or 0
+    if value <= 0 then
+        return 0
+    end
+
+    local before = data.money or 0
+    data.money = math.min(Config.Player.MaxMoney, before + value)
+    return data.money - before
+end
+
+function EconomyService.SpendMoney(data, amount)
+    local value = tonumber(amount) or 0
+    if value <= 0 or (data.money or 0) < value then
+        return false
+    end
+    data.money = data.money - value
+    return true
+end
+
+-- Возвращает: success, newLevelOrReason, cost
+function EconomyService.BuyUpgrade(data, upgradeId)
+    local upgrade = Config.Upgrades[upgradeId]
+    if not upgrade then
+        return false, "unknown_upgrade", 0
+    end
+
+    local field = LEVEL_FIELDS[upgradeId]
+    if not field then
+        return false, "unknown_upgrade", 0
+    end
+
+    local level = data[field] or 0
+    if level >= upgrade.maxLevel then
+        return false, "max_level", 0
+    end
+
+    local cost = Config.GetUpgradeCost(upgradeId, level)
+    if not cost then
+        return false, "max_level", 0
+    end
+
+    if (data.money or 0) < cost then
+        return false, "no_money", cost
+    end
+
+    data.money = data.money - cost
+    data[field] = level + 1
+    data.stats.totalSpent = (data.stats.totalSpent or 0) + cost
+
+    return true, level + 1, cost
+end
+
+return EconomyService
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0003">
+      <Properties>
+        <string name="Name">InventoryService</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    InventoryService.luau
+    Чистые операции над коллекцией номеров. Не отправляет remote-события,
+    этим занимается GameService.
+--]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local EconomyService = require(script.Parent.EconomyService)
+
+local InventoryService = {}
+
+function InventoryService.GetCapacity(data)
+    return EconomyService.GetSlots(data)
+end
+
+function InventoryService.Count(data)
+    return #data.inventory
+end
+
+function InventoryService.IsFull(data)
+    return #data.inventory >= InventoryService.GetCapacity(data)
+end
+
+function InventoryService.Add(data, plate)
+    if type(plate) ~= "table" or not Config.Rarities[plate.rarity] then
+        return false, "invalid_plate"
+    end
+    if #data.inventory >= Config.Meta.MaxInventoryHardCap then
+        return false, "hard_cap"
+    end
+    if InventoryService.IsFull(data) then
+        return false, "full"
+    end
+
+    table.insert(data.inventory, plate)
+    return true
+end
+
+function InventoryService.Find(data, plateId)
+    if type(plateId) ~= "string" then
+        return nil, nil
+    end
+    for index, plate in ipairs(data.inventory) do
+        if plate.id == plateId then
+            return plate, index
+        end
+    end
+    return nil, nil
+end
+
+function InventoryService.Remove(data, plateId)
+    local plate, index = InventoryService.Find(data, plateId)
+    if not plate or not index then
+        return nil
+    end
+    table.remove(data.inventory, index)
+    return plate
+end
+
+function InventoryService.GetEquipped(data, slot)
+    if slot ~= "head" and slot ~= "wall" then
+        return nil
+    end
+    local plateId = data.equipped[slot]
+    if not plateId then
+        return nil
+    end
+    local plate = InventoryService.Find(data, plateId)
+    return plate
+end
+
+function InventoryService.ClearInvalidEquips(data)
+    local head = data.equipped.head
+    local wall = data.equipped.wall
+
+    if head and not InventoryService.Find(data, head) then
+        data.equipped.head = nil
+    end
+    if wall and not InventoryService.Find(data, wall) then
+        data.equipped.wall = nil
+    end
+end
+
+function InventoryService.IsJunk(rarityId)
+    return Config.Economy.JunkRarities[rarityId] == true
+end
+
+function InventoryService.SortPlates(list)
+    local copy = table.clone(list)
+    table.sort(copy, function(left, right)
+        local leftRarity = Config.Rarities[left.rarity]
+        local rightRarity = Config.Rarities[right.rarity]
+        local leftIndex = leftRarity and leftRarity.index or 0
+        local rightIndex = rightRarity and rightRarity.index or 0
+
+        if leftIndex ~= rightIndex then
+            return leftIndex > rightIndex
+        end
+        if left.rolledAt ~= right.rolledAt then
+            return (left.rolledAt or 0) > (right.rolledAt or 0)
+        end
+        return left.code < right.code
+    end)
+    return copy
+end
+
+function InventoryService.SellJunk(data, passes)
+    local sold = {}
+    local totalPrice = 0
+    local index = 1
+
+    while index <= #data.inventory do
+        local plate = data.inventory[index]
+        local isEquipped = data.equipped.head == plate.id or data.equipped.wall == plate.id
+        if InventoryService.IsJunk(plate.rarity) and not isEquipped then
+            local price = EconomyService.GetSellPrice(plate, data, passes)
+            totalPrice = totalPrice + price
+            table.insert(sold, plate)
+            table.remove(data.inventory, index)
+        else
+            index = index + 1
+        end
+    end
+
+    return sold, totalPrice
+end
+
+return InventoryService
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0004">
+      <Properties>
+        <string name="Name">QuestService</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    QuestService.luau
+    -----------------------------------------------------------------------
+    Линейная цепочка из 7 квестов:
+      index — текущий квест (1..#Quests+1, где +1 = сюжет пройден)
+      accepted — взят ли заказ у NPC
+      progress — прогресс текущего заказа
+      claimed — список id сданных квестов
+
+    Прогресс начисляется только после «Взять заказ».
+--]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local EconomyService = require(script.Parent.EconomyService)
+local QuestData = require(Shared.QuestData)
+
+local QuestService = {}
+
+local UPGRADE_FIELDS = {
+    speed = "speedLevel",
+    luck = "luckLevel",
+    slots = "slotLevel",
+}
+
+function QuestService.GetActive(data)
+    local quest = QuestData.Quests[data.quest.index]
+    return quest, data.quest.index
+end
+
+function QuestService.GetGoal(data)
+    local quest = QuestService.GetActive(data)
+    return quest and quest.goal or 0
+end
+
+function QuestService.IsReady(data)
+    local quest = QuestService.GetActive(data)
+    if not quest or not data.quest.accepted then
+        return false
+    end
+    return data.quest.progress >= quest.goal
+end
+
+function QuestService.Accept(data)
+    local quest = QuestService.GetActive(data)
+    if not quest then
+        return nil, "no_quest"
+    end
+    if data.quest.accepted then
+        return nil, "already_accepted"
+    end
+    if data.quest.index > #QuestData.Quests then
+        return nil, "no_quest"
+    end
+
+    data.quest.accepted = true
+    data.quest.progress = 0
+
+    -- Квест на улучшение может быть уже выполнен на момент взятия.
+    if quest.type == "upgrade" then
+        local field = UPGRADE_FIELDS[quest.upgrade]
+        if field then
+            data.quest.progress = math.min(quest.goal, data[field] or 0)
+        end
+    end
+
+    return quest
+end
+
+--[[
+    Track(data, eventName, payload) -> becameReady (boolean)
+    eventName: "roll" | "sell" | "upgrade"
+    payload:
+      roll    -> { rarity = "blat" }
+      sell    -> { count = 3 }
+      upgrade -> { upgrade = "luck", level = 2 }
+--]]
+function QuestService.Track(data, eventName, payload)
+    local quest = QuestService.GetActive(data)
+    if not quest or not data.quest.accepted then
+        return false
+    end
+    if data.quest.progress >= quest.goal then
+        return false
+    end
+
+    local before = data.quest.progress
+    local info = payload or {}
+    local amount = 0
+
+    if quest.type == "sell" and eventName == "sell" then
+        amount = tonumber(info.count) or 1
+    elseif quest.type == "roll" and eventName == "roll" then
+        amount = 1
+    elseif quest.type == "rarity" and eventName == "roll" then
+        if info.rarity == quest.rarity then
+            amount = 1
+        end
+    elseif quest.type == "upgrade" and eventName == "upgrade" then
+        if info.upgrade == quest.upgrade then
+            data.quest.progress = math.min(quest.goal, tonumber(info.level) or 0)
+        end
+    end
+
+    if amount > 0 then
+        data.quest.progress = math.min(quest.goal, data.quest.progress + amount)
+    end
+
+    return before < quest.goal and data.quest.progress >= quest.goal
+end
+
+function QuestService.Claim(data)
+    local quest = QuestService.GetActive(data)
+    if not quest then
+        return nil, "no_quest"
+    end
+    if not data.quest.accepted then
+        return nil, "not_accepted"
+    end
+    if data.quest.progress < quest.goal then
+        return nil, "not_ready"
+    end
+
+    data.money = math.min(Config.Player.MaxMoney, (data.money or 0) + quest.reward)
+    data.stats.totalEarned = (data.stats.totalEarned or 0) + quest.reward
+    data.stats.questsCompleted = math.min(#QuestData.Quests, (data.stats.questsCompleted or 0) + 1)
+
+    table.insert(data.quest.claimed, quest.id)
+    data.quest.index = data.quest.index + 1
+    data.quest.accepted = false
+    data.quest.progress = 0
+
+    data.zone = math.min(#Config.Zones, 1 + #data.quest.claimed)
+
+    return quest
+end
+
+function QuestService.GetView(data)
+    local quest = QuestService.GetActive(data)
+    local progress = data.quest.progress or 0
+    local goal = quest and quest.goal or 0
+    local ready = quest ~= nil and data.quest.accepted and progress >= goal
+    local zone = Config.Zones[data.zone] or Config.Zones[1]
+
+    local unlockedZoneName = nil
+    if quest and quest.unlockZoneIndex then
+        local nextZone = Config.Zones[quest.unlockZoneIndex]
+        if nextZone then
+            unlockedZoneName = nextZone.name
+        end
+    end
+
+    return {
+        index = data.quest.index,
+        total = #QuestData.Quests,
+        completed = #data.quest.claimed,
+        claimed = table.clone(data.quest.claimed),
+        id = quest and quest.id or nil,
+        title = quest and quest.title or "Сюжет пройден",
+        short = quest and quest.short or "Ты собрал все заказы",
+        description = quest and quest.description or "Теперь твоя цель — коллекция и блатные номера.",
+        hint = quest and quest.hint or "Крути генератор и собирай лучшую коллекцию на сервере.",
+        type = quest and quest.type or nil,
+        rarity = quest and quest.rarity or nil,
+        upgrade = quest and quest.upgrade or nil,
+        npc = quest and quest.npc or nil,
+        npcName = quest and QuestData.GetNpcName(quest.npc) or nil,
+        goal = goal,
+        progress = math.min(progress, math.max(goal, 0)),
+        accepted = data.quest.accepted == true,
+        ready = ready,
+        reward = quest and quest.reward or 0,
+        unlockZoneName = unlockedZoneName,
+        zoneName = zone.name,
+        zoneIndex = data.zone,
+    }
+end
+
+function QuestService.GetNextZone(data)
+    local nextIndex = math.min(#Config.Zones, 1 + #data.quest.claimed + 1)
+    return Config.Zones[nextIndex]
+end
+
+return QuestService
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0005">
+      <Properties>
+        <string name="Name">RNGService</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    RNGService.luau
+    -----------------------------------------------------------------------
+    Серверная рулетка. Клиент не присылает ни редкость, ни шанс — только
+    запрос на прокрутку. Кулдаун хранится в памяти сервера.
+--]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Odds = require(Shared.Odds)
+local PlateGenerator = require(Shared.PlateGenerator)
+local Util = require(Shared.Util)
+local EconomyService = require(script.Parent.EconomyService)
+
+local RNGService = {}
+
+local nextRollAtByUserId = {}
+
+function RNGService.GetNextRollAt(player)
+    return nextRollAtByUserId[player.UserId] or 0
+end
+
+function RNGService.ClearPlayer(player)
+    nextRollAtByUserId[player.UserId] = nil
+end
+
+--[[
+    TryRoll(player, data, passes) -> result | nil, reason, nextRollAt
+
+    Результат:
+      plate, rarity, chance, oneIn, exactOneIn, luck,
+      cooldown, nextRollAt, weights
+--]]
+function RNGService.TryRoll(player, data, passes)
+    local now = workspace:GetServerTimeNow()
+    local nextAllowed = nextRollAtByUserId[player.UserId] or 0
+
+    if now < nextAllowed then
+        return nil, "cooldown", nextAllowed
+    end
+
+    local luck = EconomyService.GetLuck(data, passes)
+    local boost = EconomyService.GetBoost(data)
+    local odds = Odds.ComputeWeights(luck, passes and passes.luck == true, boost.blatMultiplier)
+
+    local rarityId = Util.WeightedPick(odds.weights, Config.RarityOrder)
+    local rarity = Config.Rarities[rarityId] or Config.Rarities.common
+    local plate = PlateGenerator.Generate(rarity.id, Util.GenerateId("plate"))
+
+    local chance = odds.chances[rarity.id] or 0
+    local oneIn = math.max(1, math.floor(100 / math.max(chance, 0.000001)))
+
+    local exactOneIn = nil
+    if rarity.id == "blat" then
+        local share = PlateGenerator.GetBlatVariantShare(plate.main)
+        if share and share > 0 then
+            exactOneIn = math.max(oneIn, math.floor(1 / (chance / 100 * share) + 0.5))
+        end
+    end
+
+    local cooldown = EconomyService.GetCooldown(data)
+    local nextRollAt = now + cooldown
+    nextRollAtByUserId[player.UserId] = nextRollAt
+
+    return {
+        plate = plate,
+        rarity = rarity,
+        chance = chance,
+        oneIn = oneIn,
+        exactOneIn = exactOneIn,
+        luck = luck,
+        cooldown = cooldown,
+        nextRollAt = nextRollAt,
+        weights = odds,
+    }
+end
+
+return RNGService
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0006">
+      <Properties>
+        <string name="Name">MonetizationService</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    MonetizationService.luau
+    -----------------------------------------------------------------------
+    Геймпассы и developer products.
+
+    ID в Config по умолчанию 0. Пока ID не заменён:
+      * покупка не открывается,
+      * игрок получает понятное уведомление,
+      * сервер пишет warn в лог.
+
+    ProcessReceipt живёт в GameService, потому что для выдачи награды нужен
+    доступ к профилю и инвентарю.
+--]]
+
+local Players = game:GetService("Players")
+local MarketplaceService = game:GetService("MarketplaceService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+
+local MonetizationService = {}
+
+local passCache = {}
+
+local function defaultPasses()
+    return {
+        vip = false,
+        luck = false,
+        fast = false,
+        autosell = false,
+    }
+end
+
+function MonetizationService.GetPasses(player)
+    local cached = passCache[player.UserId]
+    if cached then
+        return cached
+    end
+    local passes = defaultPasses()
+    passCache[player.UserId] = passes
+    return passes
+end
+
+function MonetizationService.RefreshPasses(player)
+    local passes = defaultPasses()
+
+    for key, passConfig in pairs(Config.Gamepasses) do
+        if passConfig.id > 0 then
+            local ok, owns = pcall(function()
+                return MarketplaceService:UserOwnsGamePassAsync(player.UserId, passConfig.id)
+            end)
+            if ok then
+                passes[key] = owns == true
+            else
+                warn("[MonetizationService] Не удалось проверить геймпасс " .. key .. ": " .. tostring(owns))
+            end
+        end
+    end
+
+    passCache[player.UserId] = passes
+    return passes
+end
+
+function MonetizationService.GetGamepassKeyById(passId)
+    for key, passConfig in pairs(Config.Gamepasses) do
+        if passConfig.id == passId and passId > 0 then
+            return key, passConfig
+        end
+    end
+    return nil, nil
+end
+
+function MonetizationService.GetProductByProductId(productId)
+    for key, productConfig in pairs(Config.Products) do
+        if productConfig.id == productId and productId > 0 then
+            return key, productConfig
+        end
+    end
+    return nil, nil
+end
+
+function MonetizationService.PromptGamepass(player, passKey)
+    local passConfig = Config.Gamepasses[passKey]
+    if not passConfig then
+        return false, "Неизвестный товар."
+    end
+    if passConfig.id <= 0 then
+        return false, "ID геймпасса не настроен. Добавьте его в Config.Gamepasses."
+    end
+
+    local passes = MonetizationService.GetPasses(player)
+    if passes[passKey] then
+        return false, "Этот геймпасс уже куплен."
+    end
+
+    local ok, errorMessage = pcall(function()
+        MarketplaceService:PromptGamePassPurchase(player, passConfig.id)
+    end)
+    if not ok then
+        return false, "Не удалось открыть покупку: " .. tostring(errorMessage)
+    end
+
+    return true
+end
+
+function MonetizationService.PromptProduct(player, productKey)
+    local productConfig = Config.Products[productKey]
+    if not productConfig then
+        return false, "Неизвестный товар."
+    end
+    if productConfig.id <= 0 then
+        return false, "ID developer product не настроен. Добавьте его в Config.Products."
+    end
+
+    local ok, errorMessage = pcall(function()
+        MarketplaceService:PromptProductPurchase(player, productConfig.id)
+    end)
+    if not ok then
+        return false, "Не удалось открыть покупку: " .. tostring(errorMessage)
+    end
+
+    return true
+end
+
+function MonetizationService.ClearPlayer(player)
+    passCache[player.UserId] = nil
+end
+
+function MonetizationService.GetPassDisplayName(passKey)
+    local passConfig = Config.Gamepasses[passKey]
+    return passConfig and passConfig.name or passKey
+end
+
+return MonetizationService
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0007">
+      <Properties>
+        <string name="Name">StateView</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    StateView.luau
+    -----------------------------------------------------------------------
+    Собирает единый безопасный snapshot профиля для клиента и отправляет его
+    через remote State. Клиент никогда не видит purchases, _meta и прочие
+    внутренние поля.
+--]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Net = require(Shared.Net)
+local Odds = require(Shared.Odds)
+local DataService = require(script.Parent.DataService)
+local EconomyService = require(script.Parent.EconomyService)
+local InventoryService = require(script.Parent.InventoryService)
+local MonetizationService = require(script.Parent.MonetizationService)
+local QuestService = require(script.Parent.QuestService)
+local RNGService = require(script.Parent.RNGService)
+
+local StateView = {}
+
+function StateView.Build(player)
+    local data = DataService.Get(player)
+    if not data then
+        return nil
+    end
+
+    local passes = MonetizationService.GetPasses(player)
+    local luck = EconomyService.GetLuck(data, passes)
+    local boost = EconomyService.GetBoost(data)
+    local odds = Odds.ComputeWeights(luck, passes.luck, boost.blatMultiplier)
+    local zone, zoneIndex = EconomyService.GetZone(data)
+    local quest = QuestService.GetView(data)
+
+    local oddsSnapshot = {}
+    for _, rarityId in ipairs(Config.RarityOrder) do
+        local chance = odds.chances[rarityId] or 0
+        oddsSnapshot[rarityId] = {
+            chance = chance,
+            oneIn = math.max(1, math.floor(100 / math.max(chance, 0.000001))),
+        }
+    end
+
+    return {
+        serverTime = workspace:GetServerTimeNow(),
+        playerName = player.DisplayName,
+
+        money = data.money,
+        inventory = data.inventory,
+        slots = InventoryService.GetCapacity(data),
+        usedSlots = InventoryService.Count(data),
+
+        levels = {
+            speed = data.speedLevel,
+            luck = data.luckLevel,
+            slots = data.slotLevel,
+        },
+        luck = luck,
+        odds = oddsSnapshot,
+        cooldown = EconomyService.GetCooldown(data),
+        nextRollAt = RNGService.GetNextRollAt(player),
+
+        equipped = {
+            head = data.equipped.head,
+            wall = data.equipped.wall,
+        },
+
+        zone = {
+            index = zoneIndex,
+            name = zone.name,
+            tagline = zone.tagline,
+            luckBonus = zone.luckBonus,
+            moneyBonus = zone.moneyBonus,
+        },
+
+        quest = quest,
+        stats = data.stats,
+        passes = {
+            vip = passes.vip == true,
+            luck = passes.luck == true,
+            fast = passes.fast == true,
+            autosell = passes.autosell == true,
+        },
+        boost = boost,
+        settings = {
+            autoSell = data.settings.autoSell == true,
+            effects = data.settings.effects ~= false,
+        },
+        tutorialDone = data.flags.tutorialDone == true,
+        version = Config.Meta.Version,
+    }
+end
+
+function StateView.Push(player)
+    local snapshot = StateView.Build(player)
+    if snapshot then
+        Net.Get("State"):FireClient(player, snapshot)
+    end
+    return snapshot
+end
+
+return StateView
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0008">
+      <Properties>
+        <string name="Name">NPCService</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    NPCService.luau
+    -----------------------------------------------------------------------
+    Находит NPC в Workspace/NPCs, вешает табличку с именем и слушает
+    ProximityPrompt. Сам диалог собирает GameService — NPCService только
+    сообщает «игрок заговорил с NPC X».
+--]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local QuestData = require(Shared.QuestData)
+
+local NPCService = {}
+
+local npcs = {}
+
+local function createNameplate(model, adornee, npc)
+    local existing = adornee:FindFirstChild("NpcNameplate")
+    if existing then
+        existing:Destroy()
+    end
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "NpcNameplate"
+    billboard.Size = UDim2.fromOffset(230, 64)
+    billboard.StudsOffsetWorldSpace = Vector3.new(0, 6.2, 0)
+    billboard.AlwaysOnTop = true
+    billboard.MaxDistance = 80
+    billboard.Adornee = adornee
+
+    local card = Instance.new("Frame")
+    card.Size = UDim2.fromScale(1, 1)
+    card.BackgroundTransparency = 0.25
+    card.BackgroundColor3 = Color3.fromRGB(14, 17, 24)
+    card.BorderSizePixel = 0
+    card.Parent = billboard
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = card
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = npc.color
+    stroke.Thickness = 2
+    stroke.Transparency = 0.35
+    stroke.Parent = card
+
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Size = UDim2.new(1, -16, 0, 30)
+    nameLabel.Position = UDim2.fromOffset(8, 6)
+    nameLabel.Font = Enum.Font.GothamBold
+    nameLabel.TextColor3 = npc.color
+    nameLabel.TextSize = 17
+    nameLabel.TextXAlignment = Enum.TextXAlignment.Center
+    nameLabel.Text = npc.name
+    nameLabel.Parent = card
+
+    local roleLabel = Instance.new("TextLabel")
+    roleLabel.BackgroundTransparency = 1
+    roleLabel.Size = UDim2.new(1, -16, 0, 22)
+    roleLabel.Position = UDim2.fromOffset(8, 34)
+    roleLabel.Font = Enum.Font.Gotham
+    roleLabel.TextColor3 = Color3.fromRGB(176, 186, 202)
+    roleLabel.TextSize = 13
+    roleLabel.TextXAlignment = Enum.TextXAlignment.Center
+    roleLabel.Text = npc.role
+    roleLabel.Parent = card
+
+    billboard.Parent = adornee
+end
+
+function NPCService.Init(onTalk)
+    npcs = {}
+
+    local folder = workspace:FindFirstChild("NPCs")
+    if not folder then
+        warn("[NPCService] Workspace/NPCs не найден. Запусти tools/StudioSetup.luau.")
+        return
+    end
+
+    for npcId, npc in pairs(QuestData.NPCs) do
+        local currentNpcId = npcId
+        local model = folder:FindFirstChild(npc.modelName) or folder:FindFirstChild(npcId)
+        local primaryPart = nil
+
+        if model then
+            primaryPart = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+        end
+
+        if model and primaryPart then
+            local prompt = model:FindFirstChildWhichIsA("ProximityPrompt", true)
+
+            if not prompt then
+                prompt = Instance.new("ProximityPrompt")
+                prompt.Name = "Talk"
+                prompt.ActionText = "Поговорить"
+                prompt.ObjectText = npc.name
+                prompt.HoldDuration = 0
+                prompt.MaxActivationDistance = 12
+                prompt.RequiresLineOfSight = false
+                prompt.KeyboardKeyCode = Enum.KeyCode.E
+                prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
+                prompt.Parent = primaryPart
+            end
+
+            prompt.Triggered:Connect(function(player)
+                if onTalk then
+                    onTalk(player, currentNpcId)
+                end
+            end)
+
+            createNameplate(model, primaryPart, npc)
+
+            npcs[currentNpcId] = {
+                model = model,
+                part = primaryPart,
+                prompt = prompt,
+            }
+        else
+            warn("[NPCService] NPC " .. npcId .. " не найден в Workspace/NPCs.")
+        end
+    end
+end
+
+function NPCService.IsPlayerNear(player, npcId, maxDistance)
+    local entry = npcs[npcId]
+    if not entry then
+        return true
+    end
+
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not root then
+        return false
+    end
+
+    local distance = (root.Position - entry.part.Position).Magnitude
+    return distance <= (maxDistance or 25)
+end
+
+function NPCService.GetPosition(npcId)
+    local entry = npcs[npcId]
+    return entry and entry.part.Position or nil
+end
+
+function NPCService.GetAll()
+    return npcs
+end
+
+return NPCService
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0009">
+      <Properties>
+        <string name="Name">PlotService</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    PlotService.luau
+    -----------------------------------------------------------------------
+    Личный гараж игрока:
+      * клонирует ReplicatedStorage/Assets/GarageTemplate,
+      * расставляет гаражи сеткой,
+      * показывает лучший номер на стене,
+      * строит табличку над головой,
+      * телепортирует в гараж и обратно.
+
+    Если шаблон гаража отсутствует, фича мягко отключается: игрок всё равно
+    может повесить номер над головой.
+--]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local InventoryService = require(script.Parent.InventoryService)
+
+local PlotService = {}
+
+local template = nil
+local garagesFolder = nil
+local plots = {}
+local usedSlots = {}
+local warnedMissingTemplate = false
+
+local function getDisplayPart(plotModel)
+    return plotModel:FindFirstChild("Display", true)
+        or plotModel:FindFirstChild("Wall", true)
+        or plotModel:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function createDisplayGui(plotModel, player)
+    local displayPart = getDisplayPart(plotModel)
+    if not displayPart then
+        return nil
+    end
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "PlateShowcase"
+    billboard.Size = UDim2.fromOffset(420, 200)
+    billboard.StudsOffsetWorldSpace = Vector3.new(0, 2, 0)
+    billboard.AlwaysOnTop = true
+    billboard.LightInfluence = 0
+    billboard.MaxDistance = 90
+    billboard.Adornee = displayPart
+
+    local root = Instance.new("Frame")
+    root.Name = "Root"
+    root.Size = UDim2.fromScale(1, 1)
+    root.BackgroundTransparency = 1
+    root.Parent = billboard
+
+    local ownerBar = Instance.new("Frame")
+    ownerBar.Name = "OwnerBar"
+    ownerBar.Size = UDim2.new(1, 0, 0, 32)
+    ownerBar.BackgroundColor3 = Color3.fromRGB(12, 15, 22)
+    ownerBar.BackgroundTransparency = 0.15
+    ownerBar.BorderSizePixel = 0
+    ownerBar.Parent = root
+
+    local ownerCorner = Instance.new("UICorner")
+    ownerCorner.CornerRadius = UDim.new(0, 8)
+    ownerCorner.Parent = ownerBar
+
+    local ownerLabel = Instance.new("TextLabel")
+    ownerLabel.Name = "Owner"
+    ownerLabel.Size = UDim2.new(1, -16, 1, 0)
+    ownerLabel.Position = UDim2.fromOffset(8, 0)
+    ownerLabel.BackgroundTransparency = 1
+    ownerLabel.Font = Enum.Font.GothamBold
+    ownerLabel.TextSize = 16
+    ownerLabel.TextColor3 = Color3.fromRGB(238, 242, 250)
+    ownerLabel.TextXAlignment = Enum.TextXAlignment.Center
+    ownerLabel.Text = player.DisplayName .. " • личный гараж"
+    ownerLabel.Parent = ownerBar
+
+    local plateFrame = Instance.new("Frame")
+    plateFrame.Name = "Plate"
+    plateFrame.Size = UDim2.new(1, 0, 0, 120)
+    plateFrame.Position = UDim2.fromOffset(0, 40)
+    plateFrame.BackgroundColor3 = Color3.fromRGB(246, 246, 246)
+    plateFrame.BorderSizePixel = 0
+    plateFrame.Parent = root
+
+    local plateCorner = Instance.new("UICorner")
+    plateCorner.CornerRadius = UDim.new(0, 10)
+    plateCorner.Parent = plateFrame
+
+    local plateStroke = Instance.new("UIStroke")
+    plateStroke.Name = "RarityStroke"
+    plateStroke.Color = Color3.fromRGB(20, 20, 20)
+    plateStroke.Thickness = 6
+    plateStroke.Parent = plateFrame
+
+    local mainLabel = Instance.new("TextLabel")
+    mainLabel.Name = "Main"
+    mainLabel.BackgroundTransparency = 1
+    mainLabel.Size = UDim2.new(0.72, -16, 0.68, 0)
+    mainLabel.Position = UDim2.new(0.02, 8, 0.10, 0)
+    mainLabel.Font = Enum.Font.Code
+    mainLabel.TextScaled = true
+    mainLabel.TextColor3 = Color3.fromRGB(18, 18, 18)
+    mainLabel.Text = "— — —"
+    mainLabel.TextXAlignment = Enum.TextXAlignment.Center
+    mainLabel.Parent = plateFrame
+
+    local mainConstraint = Instance.new("UITextSizeConstraint")
+    mainConstraint.MaxTextSize = 58
+    mainConstraint.MinTextSize = 18
+    mainConstraint.Parent = mainLabel
+
+    local regionLabel = Instance.new("TextLabel")
+    regionLabel.Name = "Region"
+    regionLabel.BackgroundTransparency = 1
+    regionLabel.Size = UDim2.new(0.22, 0, 0.55, 0)
+    regionLabel.Position = UDim2.new(0.75, 0, 0.20, 0)
+    regionLabel.Font = Enum.Font.GothamBlack
+    regionLabel.TextScaled = true
+    regionLabel.TextColor3 = Color3.fromRGB(18, 18, 18)
+    regionLabel.Text = "—"
+    regionLabel.Parent = plateFrame
+
+    local regionConstraint = Instance.new("UITextSizeConstraint")
+    regionConstraint.MaxTextSize = 38
+    regionConstraint.MinTextSize = 14
+    regionConstraint.Parent = regionLabel
+
+    local rarityLabel = Instance.new("TextLabel")
+    rarityLabel.Name = "Rarity"
+    rarityLabel.BackgroundTransparency = 1
+    rarityLabel.Size = UDim2.new(1, 0, 0, 28)
+    rarityLabel.Position = UDim2.fromOffset(0, 168)
+    rarityLabel.Font = Enum.Font.GothamBold
+    rarityLabel.TextSize = 14
+    rarityLabel.TextColor3 = Color3.fromRGB(255, 196, 64)
+    rarityLabel.Text = "СВОБОДНОЕ МЕСТО — ПОВЕСЬ НОМЕР"
+    rarityLabel.TextXAlignment = Enum.TextXAlignment.Center
+    rarityLabel.Parent = root
+
+    billboard.Parent = displayPart
+    return billboard
+end
+
+local function updateDisplay(player, plate, passes)
+    local plot = plots[player.UserId]
+    if not plot then
+        return false
+    end
+
+    local billboard = plot.display
+    if not billboard then
+        return false
+    end
+
+    local root = billboard:FindFirstChild("Root")
+    local plateFrame = root and root:FindFirstChild("Plate")
+    local mainLabel = plateFrame and plateFrame:FindFirstChild("Main")
+    local regionLabel = plateFrame and plateFrame:FindFirstChild("Region")
+    local rarityLabel = root and root:FindFirstChild("Rarity")
+    local ownerLabel = root and root:FindFirstChild("OwnerBar") and root.OwnerBar:FindFirstChild("Owner")
+    local stroke = plateFrame and plateFrame:FindFirstChild("RarityStroke")
+
+    if not plateFrame or not mainLabel or not regionLabel or not rarityLabel then
+        return false
+    end
+
+    if ownerLabel then
+        ownerLabel.Text = player.DisplayName .. " • личный гараж"
+        if passes and passes.vip then
+            ownerLabel.TextColor3 = Color3.fromRGB(255, 196, 64)
+        else
+            ownerLabel.TextColor3 = Color3.fromRGB(238, 242, 250)
+        end
+    end
+
+    if plate then
+        local rarity = Config.Rarities[plate.rarity] or Config.Rarities.common
+        mainLabel.Text = plate.main
+        regionLabel.Text = plate.region
+        rarityLabel.Text = string.upper(rarity.name) .. " • " .. rarity.tag
+        rarityLabel.TextColor3 = rarity.color
+        if stroke then
+            stroke.Color = rarity.color
+        end
+    else
+        mainLabel.Text = "— — —"
+        regionLabel.Text = "—"
+        rarityLabel.Text = "СВОБОДНОЕ МЕСТО — ПОВЕСЬ НОМЕР"
+        rarityLabel.TextColor3 = Color3.fromRGB(160, 172, 190)
+        if stroke then
+            stroke.Color = Color3.fromRGB(40, 44, 52)
+        end
+    end
+
+    return true
+end
+
+local function acquireSlot()
+    for slot = 1, Config.Plots.MaxSlots do
+        if not usedSlots[slot] then
+            usedSlots[slot] = true
+            return slot
+        end
+    end
+    return nil
+end
+
+local function slotToCFrame(slot)
+    local index = slot - 1
+    local columns = math.max(1, Config.Plots.Columns)
+    local column = index % columns
+    local row = math.floor(index / columns)
+    local position = Config.Plots.Origin + Vector3.new(
+        column * Config.Plots.Spacing.X,
+        0,
+        row * Config.Plots.Spacing.Z
+    )
+
+    -- Чётные ряды смотрят в +Z, нечётные развёрнуты в -Z.
+    -- Так гаражи образуют парные «переулки», а не смотрят в стену соседа.
+    local yaw = (row % 2 == 1) and math.pi or 0
+    return CFrame.new(position) * CFrame.Angles(0, yaw, 0)
+end
+
+function PlotService.Init()
+    if not Config.Plots.Enabled or not Config.Features.GaragePlots then
+        return
+    end
+
+    garagesFolder = workspace:FindFirstChild("Garages")
+    if not garagesFolder then
+        garagesFolder = Instance.new("Folder")
+        garagesFolder.Name = "Garages"
+        garagesFolder.Parent = workspace
+    end
+
+    local assets = ReplicatedStorage:FindFirstChild("Assets")
+    template = assets and assets:FindFirstChild(Config.Plots.TemplateName)
+
+    if not template then
+        warn("[PlotService] Не найден ReplicatedStorage/Assets/" .. Config.Plots.TemplateName .. ". Гаражи отключены, номер можно повесить только над головой.")
+    end
+end
+
+function PlotService.HasPlot(player)
+    return plots[player.UserId] ~= nil
+end
+
+function PlotService.EnsurePlot(player, data, passes)
+    if not Config.Plots.Enabled or not Config.Features.GaragePlots then
+        return nil
+    end
+    if plots[player.UserId] then
+        return plots[player.UserId].model
+    end
+    if not template then
+        if not warnedMissingTemplate then
+            warnedMissingTemplate = true
+            warn("[PlotService] Шаблон гаража отсутствует — фича недоступна.")
+        end
+        return nil
+    end
+
+    local slot = acquireSlot()
+    if not slot then
+        return nil
+    end
+
+    local plot = template:Clone()
+    plot.Name = "Garage_" .. tostring(player.UserId)
+
+    local base = plot:FindFirstChild("Base", true)
+    if base and plot:IsA("Model") then
+        plot.PrimaryPart = base
+    end
+
+    plot:SetAttribute("OwnerUserId", player.UserId)
+    plot.Parent = garagesFolder
+    plot:PivotTo(slotToCFrame(slot))
+
+    local display = createDisplayGui(plot, player)
+    plots[player.UserId] = {
+        model = plot,
+        slot = slot,
+        display = display,
+    }
+
+    local wallPlate = data and InventoryService.GetEquipped(data, "wall") or nil
+    updateDisplay(player, wallPlate, passes)
+
+    return plot
+end
+
+function PlotService.Release(player)
+    local plot = plots[player.UserId]
+    if not plot then
+        return
+    end
+    if plot.model then
+        plot.model:Destroy()
+    end
+    if plot.slot then
+        usedSlots[plot.slot] = nil
+    end
+    plots[player.UserId] = nil
+end
+
+function PlotService.UpdateWall(player, plate, passes)
+    return updateDisplay(player, plate, passes)
+end
+
+function PlotService.ApplyVipName(player, isVip)
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not humanoid then
+        return
+    end
+
+    if isVip then
+        humanoid.DisplayName = "VIP • " .. player.DisplayName
+    else
+        humanoid.DisplayName = player.DisplayName
+    end
+end
+
+local function applyVipBadge(player, isVip)
+    local character = player.Character
+    local head = character and character:FindFirstChild("Head")
+    if not head then
+        return
+    end
+
+    local existing = head:FindFirstChild("VipBadge")
+    if existing then
+        existing:Destroy()
+    end
+    if not isVip then
+        return
+    end
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "VipBadge"
+    billboard.Size = UDim2.fromOffset(96, 30)
+    billboard.StudsOffset = Vector3.new(0, 4.8, 0)
+    billboard.AlwaysOnTop = true
+    billboard.MaxDistance = 90
+    billboard.LightInfluence = 0
+    billboard.Parent = head
+
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.fromScale(1, 1)
+    frame.BackgroundColor3 = Color3.fromRGB(255, 196, 64)
+    frame.BorderSizePixel = 0
+    frame.Parent = billboard
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = frame
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.fromScale(1, 1)
+    label.BackgroundTransparency = 1
+    label.Font = Enum.Font.GothamBlack
+    label.TextSize = 14
+    label.TextColor3 = Color3.fromRGB(24, 18, 6)
+    label.Text = "VIP"
+    label.Parent = frame
+end
+
+function PlotService.ApplyHeadTag(player, plate, passes)
+    local character = player.Character
+    local head = character and character:FindFirstChild("Head")
+    if not head then
+        return
+    end
+
+    local existing = head:FindFirstChild("PlateTag")
+    if existing then
+        existing:Destroy()
+    end
+    if not plate then
+        return
+    end
+
+    local rarity = Config.Rarities[plate.rarity] or Config.Rarities.common
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "PlateTag"
+    billboard.Size = UDim2.fromOffset(230, 90)
+    billboard.StudsOffset = Vector3.new(0, 3.6, 0)
+    billboard.AlwaysOnTop = true
+    billboard.MaxDistance = 90
+    billboard.LightInfluence = 0
+
+    local card = Instance.new("Frame")
+    card.Size = UDim2.fromScale(1, 1)
+    card.BackgroundColor3 = Color3.fromRGB(246, 246, 246)
+    card.BorderSizePixel = 0
+    card.Parent = billboard
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = card
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = rarity.color
+    stroke.Thickness = 3
+    stroke.Parent = card
+
+    local mainLabel = Instance.new("TextLabel")
+    mainLabel.BackgroundTransparency = 1
+    mainLabel.Size = UDim2.new(0.72, -10, 0.68, 0)
+    mainLabel.Position = UDim2.new(0.02, 4, 0.04, 0)
+    mainLabel.Font = Enum.Font.Code
+    mainLabel.TextScaled = true
+    mainLabel.TextColor3 = Color3.fromRGB(18, 18, 18)
+    mainLabel.Text = plate.main
+    mainLabel.Parent = card
+
+    local mainConstraint = Instance.new("UITextSizeConstraint")
+    mainConstraint.MaxTextSize = 32
+    mainConstraint.MinTextSize = 12
+    mainConstraint.Parent = mainLabel
+
+    local regionLabel = Instance.new("TextLabel")
+    regionLabel.BackgroundTransparency = 1
+    regionLabel.Size = UDim2.new(0.22, 0, 0.5, 0)
+    regionLabel.Position = UDim2.new(0.75, 0, 0.12, 0)
+    regionLabel.Font = Enum.Font.GothamBlack
+    regionLabel.TextScaled = true
+    regionLabel.TextColor3 = Color3.fromRGB(18, 18, 18)
+    regionLabel.Text = plate.region
+    regionLabel.Parent = card
+
+    local regionConstraint = Instance.new("UITextSizeConstraint")
+    regionConstraint.MaxTextSize = 22
+    regionConstraint.MinTextSize = 10
+    regionConstraint.Parent = regionLabel
+
+    local rarityLabel = Instance.new("TextLabel")
+    rarityLabel.BackgroundTransparency = 1
+    rarityLabel.Size = UDim2.new(1, 0, 0, 18)
+    rarityLabel.Position = UDim2.new(0, 0, 1, -20)
+    rarityLabel.Font = Enum.Font.GothamBold
+    rarityLabel.TextSize = 11
+    rarityLabel.TextColor3 = rarity.color
+    rarityLabel.Text = string.upper(rarity.name)
+    rarityLabel.Parent = card
+
+    if passes and passes.vip then
+        local vipLabel = Instance.new("TextLabel")
+        vipLabel.BackgroundColor3 = Color3.fromRGB(255, 196, 64)
+        vipLabel.Size = UDim2.fromOffset(38, 18)
+        vipLabel.Position = UDim2.new(1, -44, 0, 6)
+        vipLabel.Font = Enum.Font.GothamBlack
+        vipLabel.TextSize = 11
+        vipLabel.TextColor3 = Color3.fromRGB(20, 16, 6)
+        vipLabel.Text = "VIP"
+        vipLabel.Parent = card
+
+        local vipCorner = Instance.new("UICorner")
+        vipCorner.CornerRadius = UDim.new(0, 4)
+        vipCorner.Parent = vipLabel
+    end
+
+    billboard.Parent = head
+end
+
+function PlotService.RefreshCharacter(player, data, passes)
+    if not data then
+        return
+    end
+    local isVip = passes and passes.vip == true
+    PlotService.ApplyVipName(player, isVip)
+    applyVipBadge(player, isVip)
+    local plate = InventoryService.GetEquipped(data, "head")
+    PlotService.ApplyHeadTag(player, plate, passes)
+end
+
+function PlotService.Teleport(player, destination)
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not root then
+        return false, "Персонаж ещё не загрузился."
+    end
+
+    local target = nil
+
+    if destination == "garage" then
+        local plot = plots[player.UserId]
+        if not plot then
+            return false, "Личный гараж ещё не готов. Попробуй через пару секунд."
+        end
+        local pivot = plot.model:GetPivot()
+        local position = (pivot * CFrame.new(0, 4, 24)).Position
+        target = CFrame.lookAt(position, pivot.Position + Vector3.new(0, 4, 0))
+    else
+        local spawnLocation = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
+        if spawnLocation then
+            target = CFrame.lookAt(
+                spawnLocation.Position + Vector3.new(0, 5, 10),
+                spawnLocation.Position + Vector3.new(0, 2, 0)
+            )
+        else
+            target = CFrame.new(0, 8, 0)
+        end
+    end
+
+    character:PivotTo(target)
+    return true
+end
+
+return PlotService
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0010">
+      <Properties>
+        <string name="Name">GameService</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    GameService.luau
+    -----------------------------------------------------------------------
+    Оркестратор геймплея:
+      * принимает remote-события клиента,
+      * валидирует действия и кулдауны,
+      * связывает RNG, инвентарь, экономику, квесты, гаражи и монетизацию,
+      * отправляет снапшоты состояния и глобальные анонсы.
+
+    Это единственное место, где меняются деньги/инвентарь по действиям игрока.
+--]]
+
+local Players = game:GetService("Players")
+local MarketplaceService = game:GetService("MarketplaceService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Net = require(Shared.Net)
+local QuestData = require(Shared.QuestData)
+local Util = require(Shared.Util)
+
+local DataService = require(script.Parent.DataService)
+local EconomyService = require(script.Parent.EconomyService)
+local InventoryService = require(script.Parent.InventoryService)
+local MonetizationService = require(script.Parent.MonetizationService)
+local NPCService = require(script.Parent.NPCService)
+local PlotService = require(script.Parent.PlotService)
+local QuestService = require(script.Parent.QuestService)
+local RNGService = require(script.Parent.RNGService)
+local StateView = require(script.Parent.StateView)
+
+local GameService = {}
+
+local initialized = false
+local actionBuckets = {}
+
+local function notify(player, text, kind, title)
+    Net.Get("Notify"):FireClient(player, {
+        text = text,
+        kind = kind or "info",
+        title = title,
+    })
+end
+
+local function throttled(player, action, seconds)
+    local bucket = actionBuckets[player.UserId]
+    if not bucket then
+        bucket = {}
+        actionBuckets[player.UserId] = bucket
+    end
+
+    local now = os.clock()
+    local last = bucket[action]
+    if last and now - last < seconds then
+        return false
+    end
+
+    bucket[action] = now
+    return true
+end
+
+local function registerSale(data, price, count)
+    data.stats.totalSold = data.stats.totalSold + (count or 1)
+    data.stats.totalEarned = data.stats.totalEarned + (price or 0)
+end
+
+local function notifyQuestReady(player, quest)
+    if not quest then
+        return
+    end
+    notify(
+        player,
+        "Заказ «" .. quest.title .. "» выполнен. Поговори с " .. QuestData.GetNpcName(quest.npc) .. ", чтобы забрать награду.",
+        "quest",
+        "Задание готово"
+    )
+end
+
+local function npcPublic(npc)
+    return {
+        id = npc.id,
+        name = npc.name,
+        role = npc.role,
+        color = npc.color,
+    }
+end
+
+local function sendDialogue(player, npc, lines, actions, extra)
+    local data = DataService.Get(player)
+    if not data or not npc then
+        return
+    end
+
+    local payload = {
+        npc = npcPublic(npc),
+        lines = lines,
+        quest = QuestService.GetView(data),
+        actions = actions or { accept = false, claim = false, close = true },
+        zoneName = Config.Zones[data.zone] and Config.Zones[data.zone].name or "",
+    }
+
+    if extra then
+        for key, value in pairs(extra) do
+            payload[key] = value
+        end
+    end
+
+    Net.Get("Dialogue"):FireClient(player, payload)
+end
+
+local function announceBlat(player, plate, result)
+    if not Config.Features.GlobalAnnounces then
+        return
+    end
+
+    Net.Get("Announce"):FireAllClients({
+        kind = "blat",
+        playerName = player.DisplayName,
+        plate = plate,
+        chance = result.chance,
+        oneIn = result.oneIn,
+    })
+end
+
+local function announceStory(player, text)
+    if not Config.Features.GlobalAnnounces then
+        return
+    end
+
+    Net.Get("Announce"):FireAllClients({
+        kind = "story",
+        playerName = player.DisplayName,
+        text = text,
+    })
+end
+
+local function handleRoll(player)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+    if not throttled(player, "roll", 0.10) then
+        return
+    end
+
+    local passes = MonetizationService.GetPasses(player)
+
+    if InventoryService.IsFull(data) then
+        if passes.autosell and data.settings.autoSell then
+            local sold, total = InventoryService.SellJunk(data, passes)
+            if #sold > 0 then
+                EconomyService.AddMoney(data, total)
+                registerSale(data, total, #sold)
+                local soldReady = QuestService.Track(data, "sell", { count = #sold })
+                DataService.MarkDirty(player)
+                StateView.Push(player)
+                notify(
+                    player,
+                    string.format("Инвентарь был полон: продано %d мусорных номеров за %s.", #sold, Util.FormatNumber(total)),
+                    "info",
+                    "Авто-продажа"
+                )
+                if soldReady then
+                    notifyQuestReady(player, QuestService.GetActive(data))
+                end
+            else
+                notify(player, "Инвентарь полон, а мусора для авто-продажи нет. Продай номер или прокачай слоты.", "error", "Нет места")
+                return
+            end
+        else
+            notify(player, "Инвентарь полон. Продай номера или прокачай слоты.", "error", "Нет места")
+            return
+        end
+    end
+
+    local result, reason, nextRollAt = RNGService.TryRoll(player, data, passes)
+
+    if not result then
+        if reason == "cooldown" then
+            local remaining = math.max(0, (nextRollAt or 0) - workspace:GetServerTimeNow())
+            notify(player, string.format("Генератор остывает: %.1f с", remaining), "warning", "Подожди")
+        end
+        return
+    end
+
+    local plate = result.plate
+    local rarity = result.rarity
+
+    data.stats.totalRolls = data.stats.totalRolls + 1
+    plate.serial = data.stats.totalRolls
+    data.stats.rarityCounts[plate.rarity] = (data.stats.rarityCounts[plate.rarity] or 0) + 1
+    if plate.rarity == "blat" then
+        data.stats.totalBlat = data.stats.totalBlat + 1
+    end
+
+    local previousBest = Config.Rarities[data.stats.bestRarity] or Config.Rarities.common
+    local isNewBest = rarity.index > previousBest.index
+    if isNewBest then
+        data.stats.bestRarity = plate.rarity
+    end
+
+    local price = EconomyService.GetSellPrice(plate, data, passes)
+    local autoSold = false
+    local soldPrice = 0
+
+    if passes.autosell and data.settings.autoSell and InventoryService.IsJunk(plate.rarity) then
+        EconomyService.AddMoney(data, price)
+        registerSale(data, price, 1)
+        autoSold = true
+        soldPrice = price
+        QuestService.Track(data, "sell", { count = 1 })
+    else
+        local added = InventoryService.Add(data, plate)
+        if not added then
+            -- Защитный фолбэк: результат не должен потеряться из-за гонки.
+            EconomyService.AddMoney(data, price)
+            registerSale(data, price, 1)
+            autoSold = true
+            soldPrice = price
+            notify(player, "Инвентарь переполнился: номер сразу продан за " .. Util.FormatNumber(price) .. ".", "warning", "Авто-продажа")
+        end
+    end
+
+    local readyNow = QuestService.Track(data, "roll", { rarity = plate.rarity })
+    DataService.MarkDirty(player)
+
+    Net.Get("RollResult"):FireClient(player, {
+        plate = plate,
+        chance = result.chance,
+        oneIn = result.oneIn,
+        exactOneIn = result.exactOneIn,
+        luck = result.luck,
+        cooldown = result.cooldown,
+        nextRollAt = result.nextRollAt,
+        price = price,
+        autoSold = autoSold,
+        soldPrice = soldPrice,
+        isNewBest = isNewBest,
+        serial = plate.serial,
+    })
+
+    StateView.Push(player)
+
+    if rarity.announce then
+        announceBlat(player, plate, result)
+    end
+
+    if readyNow then
+        notifyQuestReady(player, QuestService.GetActive(data))
+    end
+end
+
+local function handleSell(player, plateId)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+    if not throttled(player, "sell", 0.12) then
+        return
+    end
+
+    local plate = InventoryService.Find(data, plateId)
+    if not plate then
+        notify(player, "Номер не найден в коллекции.", "error")
+        return
+    end
+
+    local passes = MonetizationService.GetPasses(player)
+    local price = EconomyService.GetSellPrice(plate, data, passes)
+
+    if data.equipped.head == plateId then
+        data.equipped.head = nil
+        PlotService.ApplyHeadTag(player, nil, passes)
+    end
+    if data.equipped.wall == plateId then
+        data.equipped.wall = nil
+        PlotService.UpdateWall(player, nil, passes)
+    end
+
+    InventoryService.Remove(data, plateId)
+    EconomyService.AddMoney(data, price)
+    registerSale(data, price, 1)
+
+    local readyNow = QuestService.Track(data, "sell", { count = 1 })
+    DataService.MarkDirty(player)
+    StateView.Push(player)
+
+    notify(player, plate.code .. " продан за " .. Util.FormatNumber(price) .. " монет.", "success", "Продажа")
+
+    if readyNow then
+        notifyQuestReady(player, QuestService.GetActive(data))
+    end
+end
+
+local function handleSellAll(player)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+    if not throttled(player, "sellall", 0.5) then
+        return
+    end
+
+    local passes = MonetizationService.GetPasses(player)
+    local sold, total = InventoryService.SellJunk(data, passes)
+
+    if #sold == 0 then
+        notify(player, "Нечего продавать: мусорных номеров нет.", "warning", "Инвентарь")
+        return
+    end
+
+    EconomyService.AddMoney(data, total)
+    registerSale(data, total, #sold)
+
+    local readyNow = QuestService.Track(data, "sell", { count = #sold })
+    DataService.MarkDirty(player)
+    StateView.Push(player)
+
+    notify(
+        player,
+        string.format("Продано %d номеров за %s монет.", #sold, Util.FormatNumber(total)),
+        "success",
+        "Оптовая продажа"
+    )
+
+    if readyNow then
+        notifyQuestReady(player, QuestService.GetActive(data))
+    end
+end
+
+local function handleEquip(player, plateId, slot)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+    if slot ~= "head" and slot ~= "wall" then
+        return
+    end
+    if not throttled(player, "equip", 0.2) then
+        return
+    end
+
+    local plate = InventoryService.Find(data, plateId)
+    if not plate then
+        notify(player, "Этот номер уже не в коллекции.", "error")
+        return
+    end
+
+    local passes = MonetizationService.GetPasses(player)
+
+    if slot == "head" then
+        data.equipped.head = plateId
+        PlotService.ApplyHeadTag(player, plate, passes)
+        notify(player, plate.code .. " теперь над головой.", "success", "Экипировка")
+    else
+        if not PlotService.HasPlot(player) then
+            PlotService.EnsurePlot(player, data, passes)
+        end
+        local ok = PlotService.UpdateWall(player, plate, passes)
+        if not ok then
+            notify(player, "Гараж не настроен: нет шаблона или свободного места.", "error", "Гараж")
+            return
+        end
+        data.equipped.wall = plateId
+        notify(player, plate.code .. " теперь на стене гаража.", "success", "Экипировка")
+    end
+
+    DataService.MarkDirty(player)
+    StateView.Push(player)
+end
+
+local function handleUnequip(player, slot)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+    if slot ~= "head" and slot ~= "wall" then
+        return
+    end
+    if not throttled(player, "equip", 0.2) then
+        return
+    end
+
+    data.equipped[slot] = nil
+    local passes = MonetizationService.GetPasses(player)
+
+    if slot == "head" then
+        PlotService.ApplyHeadTag(player, nil, passes)
+    else
+        PlotService.UpdateWall(player, nil, passes)
+    end
+
+    DataService.MarkDirty(player)
+    StateView.Push(player)
+    notify(player, "Номер снят.", "info", "Экипировка")
+end
+
+local function upgradeError(reason, cost)
+    if reason == "max_level" then
+        return "Максимальный уровень уже достигнут."
+    end
+    if reason == "no_money" then
+        return "Не хватает " .. Util.FormatNumber(cost or 0) .. " монет."
+    end
+    return "Не удалось купить улучшение."
+end
+
+local function handleBuyUpgrade(player, upgradeId)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+    if type(upgradeId) ~= "string" then
+        return
+    end
+    if not throttled(player, "upgrade", 0.4) then
+        return
+    end
+
+    local ok, levelOrReason, cost = EconomyService.BuyUpgrade(data, upgradeId)
+    if not ok then
+        notify(player, upgradeError(levelOrReason, cost), "warning", "Прокачка")
+        return
+    end
+
+    local upgrade = Config.Upgrades[upgradeId]
+    local readyNow = QuestService.Track(data, "upgrade", {
+        upgrade = upgradeId,
+        level = levelOrReason,
+    })
+
+    DataService.MarkDirty(player)
+    StateView.Push(player)
+
+    notify(
+        player,
+        string.format("%s: уровень %d. Потрачено %s монет.", upgrade.name, levelOrReason, Util.FormatNumber(cost)),
+        "success",
+        "Улучшение куплено"
+    )
+
+    if readyNow then
+        notifyQuestReady(player, QuestService.GetActive(data))
+    end
+end
+
+local function handleSetAutoSell(player, enabled)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+
+    local passes = MonetizationService.GetPasses(player)
+    if not passes.autosell then
+        notify(player, "Авто-продажа доступна с геймпассом «Авто-продажа мусора».", "warning", "Геймпасс")
+        return
+    end
+
+    data.settings.autoSell = enabled == true
+    DataService.MarkDirty(player)
+    StateView.Push(player)
+end
+
+local function handleSetEffects(player, enabled)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+    data.settings.effects = enabled ~= false
+    DataService.MarkDirty(player)
+    StateView.Push(player)
+end
+
+local function handleAcceptQuest(player)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+    if not throttled(player, "quest", 0.5) then
+        return
+    end
+
+    local quest = QuestService.GetActive(data)
+    if not quest then
+        notify(player, "Все заказы уже выполнены. Теперь твоя цель — коллекция.", "info", "Сюжет")
+        return
+    end
+    if data.quest.accepted then
+        notify(player, "Этот заказ уже взят.", "info", "Сюжет")
+        return
+    end
+    if not NPCService.IsPlayerNear(player, quest.npc, 30) then
+        notify(player, "Подойди к NPC, чтобы взять заказ.", "warning", "Слишком далеко")
+        return
+    end
+
+    local accepted = QuestService.Accept(data)
+    if not accepted then
+        notify(player, "Не удалось взять заказ.", "error")
+        return
+    end
+
+    DataService.MarkDirty(player)
+    StateView.Push(player)
+    GameService.ShowDialogue(player, quest.npc)
+end
+
+local function handleClaimQuest(player)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+    if not throttled(player, "quest", 0.5) then
+        return
+    end
+
+    local quest = QuestService.GetActive(data)
+    if not quest then
+        notify(player, "Все заказы выполнены.", "info", "Сюжет")
+        return
+    end
+    if not data.quest.accepted then
+        notify(player, "Сначала возьми заказ у NPC.", "warning", "Сюжет")
+        return
+    end
+    if not QuestService.IsReady(data) then
+        notify(player, "Условия заказа ещё не выполнены.", "warning", "Сюжет")
+        return
+    end
+    if not NPCService.IsPlayerNear(player, quest.npc, 35) then
+        notify(player, "Подойди к NPC, чтобы забрать награду.", "warning", "Слишком далеко")
+        return
+    end
+
+    local claimed = QuestService.Claim(data)
+    if not claimed then
+        notify(player, "Не удалось забрать награду.", "error")
+        return
+    end
+
+    DataService.MarkDirty(player)
+    StateView.Push(player)
+
+    local npc = QuestData.NPCs[claimed.npc]
+    local lines = table.clone(claimed.dialogue.claimed)
+    local rewardLine = "Награда: " .. Util.FormatNumber(claimed.reward) .. " монет."
+    local unlockedZone = claimed.unlockZoneIndex and Config.Zones[claimed.unlockZoneIndex]
+    if unlockedZone then
+        rewardLine = rewardLine .. " Новая локация: " .. unlockedZone.name .. "."
+    end
+    table.insert(lines, rewardLine)
+
+    sendDialogue(player, npc, lines, {
+        accept = false,
+        claim = false,
+        close = true,
+    }, {
+        completed = {
+            title = claimed.title,
+            reward = claimed.reward,
+        },
+    })
+
+    notify(player, "Награда: +" .. Util.FormatNumber(claimed.reward) .. " монет.", "success", "Заказ сдан")
+
+    if claimed.id == QuestData.Quests[#QuestData.Quests].id then
+        announceStory(player, "прошёл сюжет и вошёл в клуб блатных номеров!")
+    end
+end
+
+local function handlePromptGamepass(player, passKey)
+    if type(passKey) ~= "string" then
+        return
+    end
+    if not throttled(player, "prompt", 0.6) then
+        return
+    end
+
+    local ok, errorMessage = MonetizationService.PromptGamepass(player, passKey)
+    if not ok then
+        notify(player, errorMessage, "warning", "Магазин")
+    end
+end
+
+local function handlePromptProduct(player, productKey)
+    if type(productKey) ~= "string" then
+        return
+    end
+    if not throttled(player, "prompt", 0.6) then
+        return
+    end
+
+    local ok, errorMessage = MonetizationService.PromptProduct(player, productKey)
+    if not ok then
+        notify(player, errorMessage, "warning", "Магазин")
+    end
+end
+
+local function handleTeleport(player, destination)
+    if destination ~= "garage" and destination ~= "lobby" then
+        return
+    end
+    if not throttled(player, "teleport", 1) then
+        return
+    end
+
+    local ok, errorMessage = PlotService.Teleport(player, destination)
+    if not ok then
+        notify(player, errorMessage or "Телепорт недоступен.", "warning", "Гараж")
+    end
+end
+
+local function handleFinishTutorial(player)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+    if not data.flags.tutorialDone then
+        data.flags.tutorialDone = true
+        DataService.MarkDirty(player)
+        StateView.Push(player)
+    end
+end
+
+function GameService.ShowDialogue(player, npcId)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+
+    local npc = QuestData.NPCs[npcId]
+    if not npc then
+        return
+    end
+
+    local quest = QuestService.GetActive(data)
+    local lines = {}
+    local actions = {
+        accept = false,
+        claim = false,
+        close = true,
+        sellAll = npcId == "baryga",
+    }
+
+    if not quest then
+        lines = table.clone(QuestData.FinaleLines)
+    elseif quest.npc == npcId then
+        if not data.quest.accepted then
+            lines = table.clone(quest.dialogue.intro)
+            actions.accept = true
+        elseif QuestService.IsReady(data) then
+            lines = table.clone(quest.dialogue.ready)
+            actions.claim = true
+        else
+            lines = table.clone(quest.dialogue.active)
+            table.insert(lines, string.format("Прогресс: %d / %d.", data.quest.progress, quest.goal))
+        end
+    else
+        lines = table.clone(npc.idle or {})
+        table.insert(lines, string.format("Сейчас твой заказ у %s: «%s».", QuestData.GetNpcName(quest.npc), quest.title))
+    end
+
+    sendDialogue(player, npc, lines, actions)
+end
+
+function GameService.OnPlayerReady(player)
+    local data = DataService.Get(player)
+    if not data then
+        return
+    end
+
+    local passes = MonetizationService.GetPasses(player)
+    PlotService.EnsurePlot(player, data, passes)
+    PlotService.RefreshCharacter(player, data, passes)
+    StateView.Push(player)
+
+    notify(player, "Крути генератор, продавай номера и выполняй заказы NPC.", "info", "Добро пожаловать")
+end
+
+function GameService.OnCharacterAdded(player, character)
+    task.spawn(function()
+        task.wait(0.4)
+        if player.Character ~= character then
+            return
+        end
+        local data = DataService.Get(player)
+        if not data then
+            return
+        end
+        PlotService.RefreshCharacter(player, data, MonetizationService.GetPasses(player))
+    end)
+end
+
+function GameService.OnPlayerRemoving(player)
+    RNGService.ClearPlayer(player)
+    PlotService.Release(player)
+    MonetizationService.ClearPlayer(player)
+    actionBuckets[player.UserId] = nil
+
+    task.spawn(function()
+        DataService.Release(player)
+    end)
+end
+
+local function prunePurchases(data)
+    local count = 0
+    for _ in pairs(data.purchases) do
+        count = count + 1
+    end
+
+    while count > 60 do
+        local oldestId = nil
+        local oldestTime = math.huge
+        for purchaseId, purchasedAt in pairs(data.purchases) do
+            if purchasedAt < oldestTime then
+                oldestId = purchaseId
+                oldestTime = purchasedAt
+            end
+        end
+        if not oldestId then
+            break
+        end
+        data.purchases[oldestId] = nil
+        count = count - 1
+    end
+end
+
+function GameService.ProcessReceipt(receipt)
+    local player = Players:GetPlayerByUserId(receipt.PlayerId)
+    if not player then
+        return Enum.ProductPurchaseDecision.NotProcessedYet
+    end
+
+    local data = DataService.Get(player)
+    if not data then
+        return Enum.ProductPurchaseDecision.NotProcessedYet
+    end
+
+    local productKey, product = MonetizationService.GetProductByProductId(receipt.ProductId)
+    if not product then
+        warn("[GameService] Получен чек для неизвестного product ID: " .. tostring(receipt.ProductId))
+        return Enum.ProductPurchaseDecision.NotProcessedYet
+    end
+
+    if data.purchases[receipt.PurchaseId] then
+        return Enum.ProductPurchaseDecision.PurchaseGranted
+    end
+
+    if product.kind == "cash" then
+        EconomyService.AddMoney(data, product.amount)
+        notify(player, "Зачислено " .. Util.FormatNumber(product.amount) .. " монет.", "success", "Покупка")
+    elseif product.kind == "boost" then
+        local now = os.time()
+        local current = math.max(now, data.boosts.megaLuckUntil or 0)
+        local limit = now + Config.Luck.MegaPotion.MaxStackSeconds
+        data.boosts.megaLuckUntil = math.min(limit, current + product.duration)
+        notify(player, "Мега-удача активна " .. Util.FormatDuration(product.duration) .. ".", "success", "Покупка")
+    else
+        warn("[GameService] Неизвестный тип товара: " .. tostring(product.kind))
+        return Enum.ProductPurchaseDecision.NotProcessedYet
+    end
+
+    data.purchases[receipt.PurchaseId] = os.time()
+    prunePurchases(data)
+
+    DataService.MarkDirty(player)
+    DataService.Save(player, true)
+    StateView.Push(player)
+
+    return Enum.ProductPurchaseDecision.PurchaseGranted
+end
+
+function GameService.Init()
+    if initialized then
+        return
+    end
+    initialized = true
+
+    Net.Get("GetState").OnServerInvoke = function(player)
+        if not throttled(player, "state", 0.2) then
+            return nil
+        end
+        local ok, snapshot = pcall(StateView.Build, player)
+        if ok then
+            return snapshot
+        end
+        warn("[GameService] StateView.Build упал: " .. tostring(snapshot))
+        return nil
+    end
+
+    Net.Get("Roll").OnServerEvent:Connect(function(player)
+        local ok, errorMessage = pcall(handleRoll, player)
+        if not ok then
+            warn("[GameService] Roll: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("Sell").OnServerEvent:Connect(function(player, plateId)
+        local ok, errorMessage = pcall(handleSell, player, plateId)
+        if not ok then
+            warn("[GameService] Sell: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("SellAll").OnServerEvent:Connect(function(player)
+        local ok, errorMessage = pcall(handleSellAll, player)
+        if not ok then
+            warn("[GameService] SellAll: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("Equip").OnServerEvent:Connect(function(player, plateId, slot)
+        local ok, errorMessage = pcall(handleEquip, player, plateId, slot)
+        if not ok then
+            warn("[GameService] Equip: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("Unequip").OnServerEvent:Connect(function(player, slot)
+        local ok, errorMessage = pcall(handleUnequip, player, slot)
+        if not ok then
+            warn("[GameService] Unequip: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("BuyUpgrade").OnServerEvent:Connect(function(player, upgradeId)
+        local ok, errorMessage = pcall(handleBuyUpgrade, player, upgradeId)
+        if not ok then
+            warn("[GameService] BuyUpgrade: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("SetAutoSell").OnServerEvent:Connect(function(player, enabled)
+        local ok, errorMessage = pcall(handleSetAutoSell, player, enabled)
+        if not ok then
+            warn("[GameService] SetAutoSell: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("SetEffects").OnServerEvent:Connect(function(player, enabled)
+        local ok, errorMessage = pcall(handleSetEffects, player, enabled)
+        if not ok then
+            warn("[GameService] SetEffects: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("AcceptQuest").OnServerEvent:Connect(function(player)
+        local ok, errorMessage = pcall(handleAcceptQuest, player)
+        if not ok then
+            warn("[GameService] AcceptQuest: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("ClaimQuest").OnServerEvent:Connect(function(player)
+        local ok, errorMessage = pcall(handleClaimQuest, player)
+        if not ok then
+            warn("[GameService] ClaimQuest: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("PromptGamepass").OnServerEvent:Connect(function(player, passKey)
+        local ok, errorMessage = pcall(handlePromptGamepass, player, passKey)
+        if not ok then
+            warn("[GameService] PromptGamepass: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("PromptProduct").OnServerEvent:Connect(function(player, productKey)
+        local ok, errorMessage = pcall(handlePromptProduct, player, productKey)
+        if not ok then
+            warn("[GameService] PromptProduct: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("Teleport").OnServerEvent:Connect(function(player, destination)
+        local ok, errorMessage = pcall(handleTeleport, player, destination)
+        if not ok then
+            warn("[GameService] Teleport: " .. tostring(errorMessage))
+        end
+    end)
+
+    Net.Get("FinishTutorial").OnServerEvent:Connect(function(player)
+        local ok, errorMessage = pcall(handleFinishTutorial, player)
+        if not ok then
+            warn("[GameService] FinishTutorial: " .. tostring(errorMessage))
+        end
+    end)
+
+    MarketplaceService.ProcessReceipt = function(receipt)
+        return GameService.ProcessReceipt(receipt)
+    end
+
+    MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, purchased)
+        if not player or not purchased then
+            return
+        end
+        local passKey = MonetizationService.GetGamepassKeyById(passId)
+        if not passKey then
+            return
+        end
+
+        -- Оптимистично включаем пасс, затем уточняем владение у Roblox.
+        MonetizationService.GetPasses(player)[passKey] = true
+        local data = DataService.Get(player)
+        if data then
+            PlotService.RefreshCharacter(player, data, MonetizationService.GetPasses(player))
+            StateView.Push(player)
+        end
+        notify(player, Config.Gamepasses[passKey].name .. " активирован. Спасибо!", "success", "Покупка")
+
+        task.spawn(function()
+            MonetizationService.RefreshPasses(player)
+            if data then
+                PlotService.RefreshCharacter(player, data, MonetizationService.GetPasses(player))
+                StateView.Push(player)
+            end
+        end)
+    end)
+
+    print("[GameService] Инициализирован. Версия " .. Config.Meta.Version)
+end
+
+return GameService
+]]></ProtectedString>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>

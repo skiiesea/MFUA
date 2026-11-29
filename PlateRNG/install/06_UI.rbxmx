@@ -1,0 +1,4453 @@
+<?xml version="1.0" encoding="utf-8"?>
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+  <External>null</External>
+  <External>nil</External>
+  <Item class="Folder" referent="RBX0000">
+    <Properties>
+      <string name="Name">UI</string>
+    </Properties>
+    <Item class="ModuleScript" referent="RBX0001">
+      <Properties>
+        <string name="Name">Theme</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    Theme.luau
+    Палитра, шрифты и маленькие фабрики UI-элементов.
+    Весь интерфейс строится кодом — не нужно вручную собирать GUI в Explorer.
+--]]
+
+local Workspace = game:GetService("Workspace")
+
+local Theme = {}
+
+Theme.Colors = {
+    bg = Color3.fromRGB(10, 12, 18),
+    bgDeep = Color3.fromRGB(7, 9, 14),
+    panel = Color3.fromRGB(19, 23, 32),
+    panelLight = Color3.fromRGB(27, 32, 44),
+    panelElevated = Color3.fromRGB(35, 41, 55),
+    stroke = Color3.fromRGB(52, 60, 78),
+    strokeSoft = Color3.fromRGB(38, 45, 59),
+
+    text = Color3.fromRGB(236, 240, 248),
+    textDim = Color3.fromRGB(148, 160, 180),
+    textMuted = Color3.fromRGB(105, 116, 134),
+
+    accent = Color3.fromRGB(255, 196, 64),
+    accentDark = Color3.fromRGB(184, 130, 22),
+    blue = Color3.fromRGB(86, 204, 242),
+    green = Color3.fromRGB(88, 220, 142),
+    red = Color3.fromRGB(255, 95, 95),
+    purple = Color3.fromRGB(168, 108, 255),
+    pink = Color3.fromRGB(255, 88, 176),
+    white = Color3.fromRGB(248, 250, 252),
+    black = Color3.fromRGB(15, 17, 23),
+}
+
+Theme.Fonts = {
+    black = Enum.Font.GothamBlack,
+    bold = Enum.Font.GothamBold,
+    medium = Enum.Font.GothamMedium,
+    regular = Enum.Font.Gotham,
+    mono = Enum.Font.Code,
+}
+
+function Theme.Create(className, properties)
+    local instance = Instance.new(className)
+    local parent = nil
+
+    for key, value in pairs(properties or {}) do
+        if key == "Parent" then
+            parent = value
+        else
+            instance[key] = value
+        end
+    end
+
+    if parent then
+        instance.Parent = parent
+    end
+    return instance
+end
+
+function Theme.Round(instance, radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, radius or 10)
+    corner.Parent = instance
+    return corner
+end
+
+function Theme.Stroke(instance, color, thickness, transparency)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color or Theme.Colors.stroke
+    stroke.Thickness = thickness or 1
+    stroke.Transparency = transparency or 0
+    stroke.Parent = instance
+    return stroke
+end
+
+function Theme.Gradient(instance, colorSequence, rotation)
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = colorSequence
+    gradient.Rotation = rotation or 90
+    gradient.Parent = instance
+    return gradient
+end
+
+function Theme.Padding(instance, top, right, bottom, left)
+    local padding = Instance.new("UIPadding")
+    padding.PaddingTop = UDim.new(0, top or 0)
+    padding.PaddingRight = UDim.new(0, right or top or 0)
+    padding.PaddingBottom = UDim.new(0, bottom or top or 0)
+    padding.PaddingLeft = UDim.new(0, left or right or top or 0)
+    padding.Parent = instance
+    return padding
+end
+
+function Theme.List(parent, direction, padding, alignment)
+    local layout = Instance.new("UIListLayout")
+    layout.FillDirection = direction or Enum.FillDirection.Vertical
+    layout.Padding = UDim.new(0, padding or 8)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.HorizontalAlignment = alignment or Enum.HorizontalAlignment.Left
+    layout.VerticalAlignment = Enum.VerticalAlignment.Top
+    layout.Parent = parent
+    return layout
+end
+
+function Theme.GetViewport()
+    local camera = Workspace.CurrentCamera
+    if camera then
+        return camera.ViewportSize
+    end
+    return Vector2.new(1280, 720)
+end
+
+function Theme.GetModalSize()
+    local viewport = Theme.GetViewport()
+    local width = math.clamp(viewport.X - 32, 300, 980)
+    local height = math.clamp(viewport.Y - 120, 380, 740)
+    return width, height
+end
+
+function Theme.Lighten(color, amount)
+    local delta = amount or 0.08
+    return Color3.new(
+        math.clamp(color.R + delta, 0, 1),
+        math.clamp(color.G + delta, 0, 1),
+        math.clamp(color.B + delta, 0, 1)
+    )
+end
+
+function Theme.Darken(color, amount)
+    local delta = amount or 0.08
+    return Color3.new(
+        math.clamp(color.R - delta, 0, 1),
+        math.clamp(color.G - delta, 0, 1),
+        math.clamp(color.B - delta, 0, 1)
+    )
+end
+
+return Theme
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0002">
+      <Properties>
+        <string name="Name">Widgets</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    Widgets.luau
+    Переиспользуемые элементы UI: кнопки, панели, чипы, прогресс-бары,
+    номерные таблички и модальные страницы.
+--]]
+
+local TweenService = game:GetService("TweenService")
+local SoundService = game:GetService("SoundService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Theme = require(script.Parent.Theme)
+
+local Widgets = {}
+
+local function playUiSound(soundId, volume)
+    if not soundId or soundId <= 0 then
+        return
+    end
+    local sound = Instance.new("Sound")
+    sound.SoundId = "rbxassetid://" .. tostring(soundId)
+    sound.Volume = volume or 0.4
+    sound.Parent = SoundService
+    sound:Play()
+    task.delay(5, function()
+        if sound and sound.Parent then
+            sound:Destroy()
+        end
+    end)
+end
+
+Widgets.PlayUiSound = playUiSound
+
+function Widgets.Button(parent, options)
+    local baseColor = options.color or Theme.Colors.panelLight
+    local baseTextColor = options.textColor or Theme.Colors.text
+
+    local button = Theme.Create("TextButton", {
+        Parent = parent,
+        Size = options.size or UDim2.fromOffset(160, 44),
+        Position = options.position,
+        AnchorPoint = options.anchorPoint or Vector2.new(0, 0),
+        BackgroundColor3 = baseColor,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        Text = options.text or "",
+        Font = options.font or Theme.Fonts.bold,
+        TextSize = options.fontSize or 15,
+        TextColor3 = baseTextColor,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        ZIndex = options.zIndex or 2,
+    })
+
+    Theme.Round(button, options.corner or 10)
+    Theme.Stroke(
+        button,
+        options.strokeColor or Theme.Colors.strokeSoft,
+        options.strokeThickness or 1,
+        options.strokeTransparency or 0
+    )
+
+    button:SetAttribute("BaseColor", baseColor)
+    button:SetAttribute("BaseTextColor", baseTextColor)
+
+    local function tweenColor(color)
+        if button:GetAttribute("Disabled") then
+            return
+        end
+        TweenService:Create(button, TweenInfo.new(0.12), { BackgroundColor3 = color }):Play()
+    end
+
+    button.MouseEnter:Connect(function()
+        tweenColor(Theme.Lighten(baseColor, 0.06))
+    end)
+
+    button.MouseLeave:Connect(function()
+        tweenColor(baseColor)
+    end)
+
+    button.MouseButton1Click:Connect(function()
+        if button:GetAttribute("Disabled") then
+            return
+        end
+        playUiSound(Config.Client.Sounds.click, 0.25)
+        if options.onClick then
+            local ok, errorMessage = pcall(options.onClick, button)
+            if not ok then
+                warn("[Widgets.Button] " .. tostring(errorMessage))
+            end
+        end
+    end)
+
+    return button
+end
+
+function Widgets.SetButtonEnabled(button, enabled)
+    if not button then
+        return
+    end
+
+    button:SetAttribute("Disabled", not enabled)
+    button.Active = enabled
+    button.TextTransparency = enabled and 0 or 0.35
+
+    local baseColor = button:GetAttribute("BaseColor") or Theme.Colors.panelLight
+    local baseTextColor = button:GetAttribute("BaseTextColor") or Theme.Colors.text
+
+    if enabled then
+        button.BackgroundColor3 = baseColor
+        button.TextColor3 = baseTextColor
+    else
+        button.BackgroundColor3 = Theme.Colors.panel
+        button.TextColor3 = Theme.Colors.textMuted
+    end
+end
+
+function Widgets.Panel(parent, options)
+    local properties = options.properties or {}
+    properties.Parent = parent
+    if not properties.BackgroundColor3 then
+        properties.BackgroundColor3 = options.color or Theme.Colors.panel
+    end
+    if not properties.BorderSizePixel then
+        properties.BorderSizePixel = 0
+    end
+
+    local frame = Theme.Create("Frame", properties)
+    Theme.Round(frame, options.corner or 12)
+
+    if options.strokeColor ~= false then
+        Theme.Stroke(
+            frame,
+            options.strokeColor or Theme.Colors.strokeSoft,
+            options.strokeThickness or 1,
+            options.strokeTransparency or 0
+        )
+    end
+
+    if options.gradient then
+        Theme.Gradient(frame, options.gradient, options.gradientRotation or 90)
+    end
+
+    return frame
+end
+
+function Widgets.Label(parent, options)
+    local label = Theme.Create("TextLabel", {
+        Parent = parent,
+        Size = options.size or UDim2.fromOffset(200, 24),
+        Position = options.position,
+        AnchorPoint = options.anchorPoint or Vector2.new(0, 0),
+        BackgroundTransparency = 1,
+        Text = options.text or "",
+        Font = options.font or Theme.Fonts.regular,
+        TextSize = options.fontSize or 14,
+        TextColor3 = options.color or Theme.Colors.text,
+        TextXAlignment = options.xAlign or Enum.TextXAlignment.Left,
+        TextYAlignment = options.yAlign or Enum.TextYAlignment.Center,
+        TextWrapped = options.wrapped == true,
+        RichText = options.richText == true,
+        TextScaled = options.textScaled == true,
+        TextTruncate = options.TextTruncate or Enum.TextTruncate.None,
+        LayoutOrder = options.LayoutOrder or 0,
+        ZIndex = options.zIndex or 1,
+    })
+
+    if options.textScaled then
+        local constraint = Instance.new("UITextSizeConstraint")
+        constraint.MaxTextSize = options.maxTextSize or 48
+        constraint.MinTextSize = options.minTextSize or 10
+        constraint.Parent = label
+    end
+
+    if options.strokeColor then
+        Theme.Stroke(label, options.strokeColor, options.strokeThickness or 1, 0)
+    end
+
+    return label
+end
+
+function Widgets.Chip(parent, options)
+    local width = options.width or 150
+    local height = options.height or 46
+
+    local chip = Widgets.Panel(parent, {
+        properties = {
+            Size = UDim2.fromOffset(width, height),
+        },
+        corner = 10,
+        color = options.color or Theme.Colors.panel,
+        strokeColor = options.strokeColor or Theme.Colors.strokeSoft,
+    })
+
+    local accentBar = Theme.Create("Frame", {
+        Parent = chip,
+        Size = UDim2.new(0, 3, 1, -14),
+        Position = UDim2.new(0, 9, 0, 7),
+        BackgroundColor3 = options.accent or Theme.Colors.accent,
+        BorderSizePixel = 0,
+    })
+    Theme.Round(accentBar, 2)
+
+    local caption = Widgets.Label(chip, {
+        Size = UDim2.new(1, -26, 0, 14),
+        Position = UDim2.fromOffset(19, 6),
+        Text = string.upper(options.caption or "ЗНАЧЕНИЕ"),
+        Font = Theme.Fonts.bold,
+        TextSize = 9,
+        Color = Theme.Colors.textMuted,
+    })
+
+    local value = Widgets.Label(chip, {
+        Size = UDim2.new(1, -26, 0, 20),
+        Position = UDim2.fromOffset(19, 19),
+        Text = options.value or "—",
+        Font = Theme.Fonts.bold,
+        TextSize = options.fontSize or 15,
+        Color = options.valueColor or Theme.Colors.text,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    })
+
+    return chip, value, caption
+end
+
+function Widgets.ProgressBar(parent, options)
+    local width = options.width or UDim2.new(1, 0, 0, 8)
+    local track = Theme.Create("Frame", {
+        Parent = parent,
+        Size = width,
+        Position = options.position,
+        BackgroundColor3 = options.trackColor or Theme.Colors.bgDeep,
+        BorderSizePixel = 0,
+    })
+    Theme.Round(track, 4)
+
+    local fill = Theme.Create("Frame", {
+        Parent = track,
+        Size = UDim2.fromScale(options.progress or 0, 1),
+        BackgroundColor3 = options.color or Theme.Colors.accent,
+        BorderSizePixel = 0,
+    })
+    Theme.Round(fill, 4)
+
+    if options.gradient then
+        Theme.Gradient(fill, options.gradient, 0)
+    end
+
+    return track, fill
+end
+
+--[[
+    Плашка номерного знака. Возвращает frame и таблицу labels,
+    чтобы при необходимости можно было обновить текст.
+--]]
+function Widgets.Plate(parent, options)
+    local plate = options.plate
+    local rarity = plate and Config.Rarities[plate.rarity] or nil
+    local size = options.size or UDim2.fromOffset(300, 120)
+
+    local frame = Theme.Create("Frame", {
+        Parent = parent,
+        Size = size,
+        Position = options.position,
+        AnchorPoint = options.anchorPoint or Vector2.new(0, 0),
+        BackgroundColor3 = Color3.fromRGB(246, 246, 246),
+        BorderSizePixel = 0,
+        ZIndex = options.zIndex or 2,
+    })
+    Theme.Round(frame, options.corner or 9)
+
+    local stroke = Theme.Stroke(
+        frame,
+        options.strokeColor or (rarity and rarity.color) or Color3.fromRGB(24, 24, 24),
+        options.strokeThickness or 4,
+        0
+    )
+
+    local main = Theme.Create("TextLabel", {
+        Parent = frame,
+        Size = UDim2.new(0.66, -12, 0.72, 0),
+        Position = UDim2.new(0.02, 6, 0.10, 0),
+        BackgroundTransparency = 1,
+        Font = Theme.Fonts.mono,
+        TextScaled = true,
+        TextColor3 = Color3.fromRGB(18, 18, 18),
+        Text = plate and plate.main or "— — —",
+        TextXAlignment = Enum.TextXAlignment.Center,
+        ZIndex = 3,
+    })
+
+    local mainConstraint = Instance.new("UITextSizeConstraint")
+    mainConstraint.MaxTextSize = options.maxTextSize or 52
+    mainConstraint.MinTextSize = 10
+    mainConstraint.Parent = main
+
+    local region = Theme.Create("TextLabel", {
+        Parent = frame,
+        Size = UDim2.new(0.18, 0, 0.5, 0),
+        Position = UDim2.new(0.70, 0, 0.16, 0),
+        BackgroundTransparency = 1,
+        Font = Theme.Fonts.black,
+        TextScaled = true,
+        TextColor3 = Color3.fromRGB(18, 18, 18),
+        Text = plate and plate.region or "—",
+        TextXAlignment = Enum.TextXAlignment.Center,
+        ZIndex = 3,
+    })
+
+    local regionConstraint = Instance.new("UITextSizeConstraint")
+    regionConstraint.MaxTextSize = options.maxTextSize and math.floor(options.maxTextSize * 0.62) or 30
+    regionConstraint.MinTextSize = 8
+    regionConstraint.Parent = region
+
+    local blueStrip = Theme.Create("Frame", {
+        Parent = frame,
+        Size = UDim2.new(0.10, 0, 1, 0),
+        Position = UDim2.new(0.90, 0, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(0, 84, 166),
+        BorderSizePixel = 0,
+        ZIndex = 2,
+    })
+
+    local stripCorner = Instance.new("UICorner")
+    stripCorner.CornerRadius = UDim.new(0, options.corner or 9)
+    stripCorner.Parent = blueStrip
+
+    local rus = Theme.Create("TextLabel", {
+        Parent = blueStrip,
+        Size = UDim2.new(1, 0, 0.36, 0),
+        Position = UDim2.new(0, 0, 0.32, 0),
+        BackgroundTransparency = 1,
+        Font = Theme.Fonts.bold,
+        TextSize = options.rusTextSize or 8,
+        TextColor3 = Color3.fromRGB(255, 255, 255),
+        Text = "RUS",
+        TextXAlignment = Enum.TextXAlignment.Center,
+        ZIndex = 3,
+    })
+
+    local shine = Widgets.Label(frame, {
+        Size = UDim2.new(0.66, -12, 0.16, 0),
+        Position = UDim2.new(0.02, 6, 0.82, 0),
+        Text = rarity and string.upper(rarity.name) or "",
+        Font = Theme.Fonts.bold,
+        TextSize = options.footerTextSize or 9,
+        Color = rarity and rarity.color or Theme.Colors.textMuted,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 3,
+    })
+
+    return frame, {
+        main = main,
+        region = region,
+        rarity = shine,
+        stroke = stroke,
+    }
+end
+
+function Widgets.ModalPage(parent, options)
+    local viewport = Theme.GetViewport()
+    local width, height = Theme.GetModalSize()
+
+    local page = Theme.Create("Frame", {
+        Parent = parent,
+        Size = UDim2.fromOffset(options.width or width, options.height or height),
+        Position = UDim2.fromScale(0.5, 0.5),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        BackgroundColor3 = Theme.Colors.panel,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 31,
+    })
+    Theme.Round(page, 16)
+    Theme.Stroke(page, Theme.Colors.stroke, 1, 0)
+
+    -- Прозрачный блокировщик: клики по пустому месту страницы не должны
+    -- закрывать модалку через backdrop.
+    Theme.Create("TextButton", {
+        Parent = page,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 31,
+    })
+
+    local header = Theme.Create("Frame", {
+        Parent = page,
+        Size = UDim2.new(1, 0, 0, 74),
+        BackgroundTransparency = 1,
+        ZIndex = 32,
+    })
+
+    local title = Widgets.Label(header, {
+        Size = UDim2.new(1, -100, 0, 30),
+        Position = UDim2.fromOffset(22, 16),
+        Text = options.title or "МЕНЮ",
+        Font = Theme.Fonts.black,
+        TextSize = options.titleSize or 24,
+        Color = Theme.Colors.text,
+        zIndex = 33,
+    })
+
+    local subtitle = Widgets.Label(header, {
+        Size = UDim2.new(1, -100, 0, 18),
+        Position = UDim2.fromOffset(22, 46),
+        Text = options.subtitle or "",
+        Font = Theme.Fonts.regular,
+        TextSize = 12,
+        Color = Theme.Colors.textDim,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        zIndex = 33,
+    })
+
+    local closeButton = Widgets.Button(header, {
+        text = "X",
+        size = UDim2.fromOffset(34, 34),
+        position = UDim2.new(1, -56, 0, 18),
+        fontSize = 14,
+        color = Theme.Colors.panelLight,
+        onClick = options.onClose,
+        zIndex = 33,
+    })
+
+    local separator = Theme.Create("Frame", {
+        Parent = page,
+        Size = UDim2.new(1, -44, 0, 1),
+        Position = UDim2.fromOffset(22, 74),
+        BackgroundColor3 = Theme.Colors.strokeSoft,
+        BorderSizePixel = 0,
+        ZIndex = 32,
+    })
+
+    local content = Theme.Create("Frame", {
+        Parent = page,
+        Size = UDim2.new(1, -32, 1, -92),
+        Position = UDim2.fromOffset(16, 84),
+        BackgroundTransparency = 1,
+        ZIndex = 32,
+    })
+
+    return page, content, subtitle
+end
+
+function Widgets.Scroll(parent, options)
+    local scroll = Theme.Create("ScrollingFrame", {
+        Parent = parent,
+        Size = options.size or UDim2.new(1, 0, 1, 0),
+        Position = options.position,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 4,
+        ScrollBarImageColor3 = Theme.Colors.stroke,
+        CanvasSize = UDim2.fromOffset(0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        ZIndex = options.zIndex or 32,
+    })
+
+    if options.padding then
+        Theme.Padding(scroll, options.padding)
+    end
+
+    return scroll
+end
+
+function Widgets.Clear(container)
+    for _, child in ipairs(container:GetChildren()) do
+        if not child:IsA("UIListLayout") and not child:IsA("UIGridLayout") and not child:IsA("UIPadding") and not child:IsA("UICorner") then
+            child:Destroy()
+        end
+    end
+end
+
+function Widgets.Divider(parent, position)
+    return Theme.Create("Frame", {
+        Parent = parent,
+        Size = UDim2.new(1, 0, 0, 1),
+        Position = position or UDim2.new(0, 0, 0, 0),
+        BackgroundColor3 = Theme.Colors.strokeSoft,
+        BorderSizePixel = 0,
+    })
+end
+
+return Widgets
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0003">
+      <Properties>
+        <string name="Name">UIRouter</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    UIRouter.luau
+    Одна модальная страница за раз + сигнал Opened, чтобы вьюхи
+    обновляли данные только при открытии (а не на каждый roll).
+--]]
+
+local Signal = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Signal)
+
+local UIRouter = {}
+
+UIRouter.Opened = Signal.new()
+UIRouter.Closed = Signal.new()
+
+local layer = nil
+local panelHost = nil
+local pages = {}
+local currentName = nil
+
+function UIRouter.Init(modalLayer, backdropButton, host)
+    layer = modalLayer
+    panelHost = host
+    layer.Visible = false
+
+    backdropButton.MouseButton1Click:Connect(function()
+        UIRouter.Close()
+    end)
+end
+
+function UIRouter.Register(name, page)
+    assert(name, "UIRouter.Register: нет имени страницы")
+    pages[name] = page
+    page.Visible = false
+    page.Parent = panelHost
+end
+
+function UIRouter.GetPage(name)
+    return pages[name]
+end
+
+function UIRouter.Open(name)
+    local page = pages[name]
+    if not page then
+        warn("[UIRouter] Нет страницы " .. tostring(name))
+        return
+    end
+
+    for pageName, otherPage in pairs(pages) do
+        otherPage.Visible = pageName == name
+    end
+
+    currentName = name
+    layer.Visible = true
+    UIRouter.Opened:Fire(name)
+end
+
+function UIRouter.Close()
+    if not currentName and not layer.Visible then
+        return
+    end
+
+    for _, page in pairs(pages) do
+        page.Visible = false
+    end
+
+    currentName = nil
+    layer.Visible = false
+    UIRouter.Closed:Fire()
+end
+
+function UIRouter.Toggle(name)
+    if currentName == name then
+        UIRouter.Close()
+    else
+        UIRouter.Open(name)
+    end
+end
+
+function UIRouter.GetCurrent()
+    return currentName
+end
+
+function UIRouter.IsOpen()
+    return currentName ~= nil
+end
+
+return UIRouter
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0004">
+      <Properties>
+        <string name="Name">Notifications</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    Notifications.luau
+    Тосты и глобальные анонсы. Глобальные анонсы дублируются в чат
+    через TextChatService (если используется новая чат-система).
+--]]
+
+local TweenService = game:GetService("TweenService")
+local TextChatService = game:GetService("TextChatService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Util = require(Shared.Util)
+local Theme = require(script.Parent.Theme)
+local Widgets = require(script.Parent.Widgets)
+
+local Notifications = {}
+
+local toastContainer = nil
+local announceContainer = nil
+local isMobile = false
+
+local KIND_COLORS = {
+    info = Theme.Colors.blue,
+    success = Theme.Colors.green,
+    warning = Theme.Colors.accent,
+    error = Theme.Colors.red,
+    quest = Theme.Colors.purple,
+}
+
+local function countToasts()
+    local count = 0
+    for _, child in ipairs(toastContainer:GetChildren()) do
+        if child:IsA("CanvasGroup") then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+local function removeToast(toast)
+    if not toast or not toast.Parent then
+        return
+    end
+    local tween = TweenService:Create(toast, TweenInfo.new(0.2), { GroupTransparency = 1 })
+    tween:Play()
+    tween.Completed:Connect(function()
+        if toast and toast.Parent then
+            toast:Destroy()
+        end
+    end)
+end
+
+function Notifications.Init(screenGui, mobile)
+    isMobile = mobile == true
+
+    toastContainer = Instance.new("Frame")
+    toastContainer.Name = "Toasts"
+    toastContainer.Size = UDim2.fromOffset(320, 380)
+    toastContainer.Position = UDim2.new(1, -16, 1, isMobile and -86 or -20)
+    toastContainer.AnchorPoint = Vector2.new(1, 1)
+    toastContainer.BackgroundTransparency = 1
+    toastContainer.ZIndex = 70
+    toastContainer.Parent = screenGui
+
+    local layout = Instance.new("UIListLayout")
+    layout.FillDirection = Enum.FillDirection.Vertical
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+    layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+    layout.Padding = UDim.new(0, 8)
+    layout.Parent = toastContainer
+
+    announceContainer = Instance.new("Frame")
+    announceContainer.Name = "Announcements"
+    announceContainer.Size = UDim2.new(1, -32, 0, 110)
+    local viewport = Theme.GetViewport()
+    local announceY = 88
+    if isMobile then
+        announceY = viewport.X > viewport.Y and 64 or 168
+    end
+    announceContainer.Position = UDim2.new(0, 16, 0, announceY)
+    announceContainer.BackgroundTransparency = 1
+    announceContainer.ZIndex = 71
+    announceContainer.Parent = screenGui
+end
+
+function Notifications.Push(payload)
+    if not toastContainer or type(payload) ~= "table" then
+        return
+    end
+
+    while countToasts() >= Config.Client.MaxToasts do
+        local oldest = nil
+        for _, child in ipairs(toastContainer:GetChildren()) do
+            if child:IsA("CanvasGroup") then
+                oldest = child
+                break
+            end
+        end
+        if oldest then
+            oldest:Destroy()
+        else
+            break
+        end
+    end
+
+    local kind = payload.kind or "info"
+    local color = KIND_COLORS[kind] or Theme.Colors.blue
+
+    local toast = Instance.new("CanvasGroup")
+    toast.Size = UDim2.fromOffset(math.min(320, Theme.GetViewport().X - 32), 74)
+    toast.BackgroundTransparency = 1
+    toast.GroupTransparency = 1
+    toast.ZIndex = 72
+    toast.Parent = toastContainer
+
+    local card = Theme.Create("Frame", {
+        Parent = toast,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Theme.Colors.panel,
+        BackgroundTransparency = 0.04,
+        BorderSizePixel = 0,
+    })
+    Theme.Round(card, 10)
+    Theme.Stroke(card, color, 1, 0.45)
+
+    local accent = Theme.Create("Frame", {
+        Parent = card,
+        Size = UDim2.new(0, 4, 1, -16),
+        Position = UDim2.fromOffset(8, 8),
+        BackgroundColor3 = color,
+        BorderSizePixel = 0,
+    })
+    Theme.Round(accent, 2)
+
+    local title = Widgets.Label(card, {
+        Size = UDim2.new(1, -30, 0, 20),
+        Position = UDim2.fromOffset(20, 8),
+        Text = payload.title or "УВЕДОМЛЕНИЕ",
+        Font = Theme.Fonts.bold,
+        TextSize = 12,
+        Color = color,
+        zIndex = 73,
+    })
+
+    local text = Widgets.Label(card, {
+        Size = UDim2.new(1, -30, 0, 38),
+        Position = UDim2.fromOffset(20, 27),
+        Text = payload.text or "",
+        Font = Theme.Fonts.regular,
+        TextSize = 12,
+        Color = Theme.Colors.text,
+        wrapped = true,
+        zIndex = 73,
+    })
+
+    local scale = Instance.new("UIScale")
+    scale.Scale = 0.94
+    scale.Parent = toast
+
+    TweenService:Create(toast, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        GroupTransparency = 0,
+    }):Play()
+
+    TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Scale = 1,
+    }):Play()
+
+    task.delay(payload.duration or Config.Client.ToastDuration, function()
+        removeToast(toast)
+    end)
+
+    if payload.sound and payload.sound > 0 then
+        Widgets.PlayUiSound(payload.sound, 0.3)
+    end
+end
+
+local function sendChatMessage(message)
+    if not Config.Features.ChatSystemMessages then
+        return
+    end
+
+    local channels = TextChatService:FindFirstChild("TextChannels")
+    local general = channels and channels:FindFirstChild("RBXGeneral")
+    if general and general:IsA("TextChannel") then
+        pcall(function()
+            general:DisplaySystemMessage(message)
+        end)
+    end
+end
+
+local function playAnnounceSound(isBlat)
+    local soundId = isBlat and Config.Client.Sounds.announce or Config.Client.Sounds.quest
+    if soundId and soundId > 0 then
+        Widgets.PlayUiSound(soundId, 0.5)
+    end
+end
+
+function Notifications.Announce(payload)
+    if not announceContainer or type(payload) ~= "table" then
+        return
+    end
+
+    local viewport = Theme.GetViewport()
+    local isBlat = payload.kind == "blat"
+    local color = isBlat and Theme.Colors.accent or Theme.Colors.blue
+
+    local banner = Instance.new("CanvasGroup")
+    banner.Size = UDim2.fromOffset(math.min(720, viewport.X - 32), 92)
+    banner.Position = UDim2.fromScale(0.5, 0)
+    banner.AnchorPoint = Vector2.new(0.5, 0)
+    banner.BackgroundTransparency = 1
+    banner.GroupTransparency = 1
+    banner.ZIndex = 72
+    banner.Parent = announceContainer
+
+    local card = Theme.Create("Frame", {
+        Parent = banner,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Theme.Colors.panel,
+        BorderSizePixel = 0,
+    })
+    Theme.Round(card, 14)
+    Theme.Stroke(card, color, 2, 0.15)
+
+    if isBlat then
+        Theme.Gradient(card, ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(58, 43, 16)),
+            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(38, 31, 22)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(58, 43, 16)),
+        }), 90)
+    end
+
+    local headline
+    local subline
+
+    if isBlat then
+        headline = "БЛАТНОЙ НОМЕР • " .. tostring(payload.playerName or "Игрок")
+        subline = payload.plate and payload.plate.code or "—"
+        if payload.oneIn and payload.oneIn > 0 then
+            subline = subline .. "   •   1 к " .. tostring(payload.oneIn)
+        end
+        sendChatMessage(string.format("[БЛАТ] %s выбил %s (шанс 1 к %d)", payload.playerName or "Игрок", payload.plate and payload.plate.code or "—", payload.oneIn or 0))
+    else
+        headline = "СЮЖЕТ • " .. tostring(payload.playerName or "Игрок")
+        subline = tostring(payload.text or "")
+        sendChatMessage(string.format("[СЮЖЕТ] %s %s", payload.playerName or "Игрок", payload.text or ""))
+    end
+
+    local headlineLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -32, 0, 20),
+        Position = UDim2.fromOffset(16, 10),
+        Text = string.upper(headline),
+        Font = Theme.Fonts.black,
+        TextSize = 12,
+        Color = color,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 73,
+    })
+
+    local sublineLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -32, 0, 34),
+        Position = UDim2.fromOffset(16, 30),
+        Text = subline,
+        Font = isBlat and Theme.Fonts.mono or Theme.Fonts.bold,
+        TextSize = isBlat and 24 or 18,
+        Color = isBlat and Theme.Colors.accent or Theme.Colors.text,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 73,
+    })
+
+    local note = Widgets.Label(card, {
+        Size = UDim2.new(1, -32, 0, 16),
+        Position = UDim2.new(0, 16, 1, -22),
+        Text = isBlat and "СПЕЦСЕРИЯ • ВЕСЬ СЕРВЕР ВИДЕЛ ЭТО" or "НОВАЯ ЛОКАЦИЯ ОТКРЫТА",
+        Font = Theme.Fonts.bold,
+        TextSize = 9,
+        Color = Theme.Colors.textMuted,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 73,
+    })
+
+    local scale = Instance.new("UIScale")
+    scale.Scale = 0.92
+    scale.Parent = banner
+
+    TweenService:Create(banner, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        GroupTransparency = 0,
+    }):Play()
+
+    TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Scale = 1,
+    }):Play()
+
+    playAnnounceSound(isBlat)
+
+    task.delay(Config.Client.AnnounceDuration, function()
+        if banner and banner.Parent then
+            local fade = TweenService:Create(banner, TweenInfo.new(0.3), { GroupTransparency = 1 })
+            fade:Play()
+            fade.Completed:Connect(function()
+                if banner and banner.Parent then
+                    banner:Destroy()
+                end
+            end)
+        end
+    end)
+end
+
+return Notifications
+
+
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0005">
+      <Properties>
+        <string name="Name">RollReveal</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    RollReveal.luau
+    -----------------------------------------------------------------------
+    Экран выпадения номера: быстрый фликер, вспышка, звук, шанс и цена.
+    Для блатных — усиленные эффекты и ручное закрытие.
+    Обладатели геймпасса «Быстрая крутка» видят результат сразу.
+--]]
+
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Util = require(Shared.Util)
+local PlateGenerator = require(Shared.PlateGenerator)
+
+local Effects = require(script.Parent.Parent.Controllers.Effects)
+local GameState = require(script.Parent.Parent.Controllers.GameState)
+local Theme = require(script.Parent.Theme)
+local Widgets = require(script.Parent.Widgets)
+
+local RollReveal = {}
+
+local overlay = nil
+local card = nil
+local backdrop = nil
+local scale = nil
+local baseScale = 1
+local titleLabel = nil
+local rarityLabel = nil
+local plateLabels = nil
+local plateFrame = nil
+local chanceLabel = nil
+local exactLabel = nil
+local priceLabel = nil
+local autoSoldLabel = nil
+local luckLabel = nil
+local newBestLabel = nil
+local closeButton = nil
+local closeHint = nil
+
+local isOpen = false
+local closeReadyAt = 0
+local revealToken = 0
+
+local function setFinalPlate(plate, rarity)
+    plateLabels.main.Text = plate.main
+    plateLabels.region.Text = plate.region
+    plateLabels.rarity.Text = string.upper(rarity.name)
+    plateLabels.rarity.TextColor3 = rarity.color
+    plateLabels.stroke.Color = rarity.color
+    plateFrame:SetAttribute("Rarity", rarity.id)
+end
+
+function RollReveal.Init(screenGui)
+    local viewport = Theme.GetViewport()
+    local cardWidth = math.clamp(viewport.X - 32, 300, 460)
+    baseScale = math.min(1, (viewport.Y - 40) / 620)
+
+    overlay = Theme.Create("Frame", {
+        Parent = screenGui,
+        Name = "RollReveal",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Visible = false,
+        ZIndex = 50,
+    })
+
+    backdrop = Theme.Create("TextButton", {
+        Parent = overlay,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+        BackgroundTransparency = 0.25,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 50,
+    })
+
+    local glow = Theme.Create("Frame", {
+        Parent = overlay,
+        Size = UDim2.fromOffset(cardWidth + 90, 640),
+        Position = UDim2.fromScale(0.5, 0.5),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        BackgroundColor3 = Theme.Colors.accent,
+        BackgroundTransparency = 0.9,
+        BorderSizePixel = 0,
+        ZIndex = 51,
+    })
+    Theme.Round(glow, 300)
+    RollReveal.glow = glow
+
+    card = Theme.Create("Frame", {
+        Parent = overlay,
+        Size = UDim2.fromOffset(cardWidth, 590),
+        Position = UDim2.fromScale(0.5, 0.5),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        BackgroundColor3 = Theme.Colors.panel,
+        BorderSizePixel = 0,
+        ZIndex = 52,
+    })
+    Theme.Round(card, 18)
+    local cardStroke = Theme.Stroke(card, Theme.Colors.accent, 2, 0)
+
+    Theme.Create("TextButton", {
+        Parent = card,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 52,
+    })
+
+    scale = Instance.new("UIScale")
+    scale.Scale = baseScale
+    scale.Parent = card
+
+    titleLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -40, 0, 18),
+        Position = UDim2.fromOffset(20, 18),
+        Text = "РЕЗУЛЬТАТ ПРОКРУТКИ",
+        Font = Theme.Fonts.bold,
+        TextSize = 10,
+        Color = Theme.Colors.textMuted,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 53,
+    })
+
+    rarityLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -40, 0, 34),
+        Position = UDim2.fromOffset(20, 38),
+        Text = "ОБЫЧНЫЙ",
+        Font = Theme.Fonts.black,
+        TextSize = 25,
+        Color = Theme.Colors.text,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 53,
+    })
+
+    local plateHolder = Theme.Create("Frame", {
+        Parent = card,
+        Size = UDim2.new(1, -48, 0, 168),
+        Position = UDim2.fromOffset(24, 86),
+        BackgroundTransparency = 1,
+        ZIndex = 53,
+    })
+
+    plateFrame, plateLabels = Widgets.Plate(plateHolder, {
+        Size = UDim2.new(1, 0, 0, 150),
+        Position = UDim2.new(0.5, 0, 0, 4),
+        AnchorPoint = Vector2.new(0.5, 0),
+        plate = nil,
+        maxTextSize = 62,
+        strokeThickness = 5,
+        corner = 10,
+    })
+
+    chanceLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -40, 0, 24),
+        Position = UDim2.fromOffset(20, 264),
+        Text = "ШАНС: —",
+        Font = Theme.Fonts.bold,
+        TextSize = 16,
+        Color = Theme.Colors.accent,
+        xAlign = Enum.TextXAlignment.Center,
+        textScaled = true,
+        maxTextSize = 16,
+        minTextSize = 9,
+        zIndex = 53,
+    })
+
+    exactLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -40, 0, 18),
+        Position = UDim2.fromOffset(20, 288),
+        Text = "",
+        Font = Theme.Fonts.regular,
+        TextSize = 11,
+        Color = Theme.Colors.textDim,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 53,
+    })
+
+    local divider = Theme.Create("Frame", {
+        Parent = card,
+        Size = UDim2.new(1, -60, 0, 1),
+        Position = UDim2.fromOffset(30, 318),
+        BackgroundColor3 = Theme.Colors.strokeSoft,
+        BorderSizePixel = 0,
+        ZIndex = 53,
+    })
+
+    priceLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -40, 0, 26),
+        Position = UDim2.fromOffset(20, 330),
+        Text = "ОЦЕНКА: —",
+        Font = Theme.Fonts.bold,
+        TextSize = 17,
+        Color = Theme.Colors.text,
+        xAlign = Enum.TextXAlignment.Center,
+        textScaled = true,
+        maxTextSize = 17,
+        minTextSize = 10,
+        zIndex = 53,
+    })
+
+    autoSoldLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -40, 0, 20),
+        Position = UDim2.fromOffset(20, 358),
+        Text = "",
+        Font = Theme.Fonts.bold,
+        TextSize = 12,
+        Color = Theme.Colors.green,
+        xAlign = Enum.TextXAlignment.Center,
+        Visible = false,
+        zIndex = 53,
+    })
+
+    luckLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -40, 0, 18),
+        Position = UDim2.fromOffset(20, 384),
+        Text = "",
+        Font = Theme.Fonts.regular,
+        TextSize = 11,
+        Color = Theme.Colors.textMuted,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 53,
+    })
+
+    newBestLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -40, 0, 20),
+        Position = UDim2.fromOffset(20, 408),
+        Text = "НОВЫЙ ЛУЧШИЙ НОМЕР",
+        Font = Theme.Fonts.black,
+        TextSize = 11,
+        Color = Theme.Colors.accent,
+        xAlign = Enum.TextXAlignment.Center,
+        Visible = false,
+        zIndex = 53,
+    })
+
+    closeButton = Widgets.Button(card, {
+        text = "ЗАБРАТЬ",
+        size = UDim2.new(1, -56, 0, 48),
+        position = UDim2.new(0, 28, 1, -68),
+        fontSize = 17,
+        color = Theme.Colors.accent,
+        textColor = Theme.Colors.black,
+        onClick = function()
+            RollReveal.Close()
+        end,
+        zIndex = 53,
+    })
+
+    closeHint = Widgets.Label(card, {
+        Size = UDim2.new(1, -40, 0, 14),
+        Position = UDim2.new(0, 20, 1, -18),
+        Text = "Клик вне окна тоже закрывает",
+        Font = Theme.Fonts.regular,
+        TextSize = 9,
+        Color = Theme.Colors.textMuted,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 53,
+    })
+
+    RollReveal.cardStroke = cardStroke
+
+    backdrop.MouseButton1Click:Connect(function()
+        if os.clock() >= closeReadyAt then
+            RollReveal.Close()
+        end
+    end)
+end
+
+function RollReveal.IsOpen()
+    return isOpen
+end
+
+function RollReveal.Close()
+    if not isOpen then
+        return
+    end
+    isOpen = false
+    overlay.Visible = false
+    revealToken = revealToken + 1
+end
+
+local function applyPayload(payload, rarity)
+    setFinalPlate(payload.plate, rarity)
+
+    rarityLabel.Text = string.upper(rarity.name)
+    rarityLabel.TextColor3 = rarity.color
+    RollReveal.cardStroke.Color = rarity.color
+    RollReveal.glow.BackgroundColor3 = rarity.color
+
+    local oneIn = payload.oneIn or Util.OneInFromPercent(payload.chance)
+    if rarity.id == "common" or oneIn <= 1 then
+        chanceLabel.Text = "ШАНС ВЫПАДЕНИЯ: " .. Util.FormatPercent(payload.chance)
+    else
+        chanceLabel.Text = string.format(
+            "ШАНС ВЫПАДЕНИЯ: %s  •  1 К %d",
+            Util.FormatPercent(payload.chance),
+            oneIn
+        )
+    end
+    chanceLabel.TextColor3 = rarity.color
+
+    if payload.exactOneIn then
+        exactLabel.Text = "КОНКРЕТНО ЭТОТ НОМЕР: 1 К " .. tostring(payload.exactOneIn)
+    else
+        exactLabel.Text = "СЕРИЯ: " .. rarity.tag
+    end
+
+    priceLabel.Text = "ОЦЕНКА СКУПЩИКА: " .. Util.FormatNumber(payload.price) .. " монет"
+    luckLabel.Text = string.format("УДАЧА ПРИ ПРОКРУТКЕ: x%.2f", payload.luck or 1)
+
+    if payload.autoSold then
+        autoSoldLabel.Visible = true
+        autoSoldLabel.Text = "АВТО-ПРОДАНО: +" .. Util.FormatNumber(payload.soldPrice or payload.price) .. " МОНЕТ"
+    else
+        autoSoldLabel.Visible = false
+    end
+
+    newBestLabel.Visible = payload.isNewBest == true
+end
+
+function RollReveal.Play(payload)
+    if not overlay or type(payload) ~= "table" or not payload.plate then
+        return
+    end
+
+    if isOpen then
+        RollReveal.Close()
+    end
+
+    local state = GameState.Get()
+    local fast = state and state.passes and state.passes.fast == true
+    local effectsEnabled = not state or not state.settings or state.settings.effects ~= false
+
+    local rarity = Config.Rarities[payload.plate.rarity] or Config.Rarities.common
+    local token = revealToken + 1
+    revealToken = token
+
+    isOpen = true
+    closeReadyAt = os.clock() + 0.35
+    overlay.Visible = true
+    closeButton.Text = payload.autoSold and "ПРОДОЛЖИТЬ" or "ЗАБРАТЬ"
+
+    rarityLabel.Text = "ПРОВЕРЯЕМ БАЗУ..."
+    rarityLabel.TextColor3 = Theme.Colors.textDim
+    plateLabels.main.Text = "— — —"
+    plateLabels.region.Text = "—"
+    plateLabels.rarity.Text = ""
+    chanceLabel.Text = "ШАНС: —"
+    exactLabel.Text = ""
+    priceLabel.Text = "ОЦЕНКА: —"
+    autoSoldLabel.Visible = false
+    newBestLabel.Visible = false
+    luckLabel.Text = ""
+
+    scale.Scale = baseScale * 0.9
+    TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Scale = baseScale,
+    }):Play()
+
+    local steps = fast and 0 or Config.Client.RevealSpinSteps
+    local interval = Config.Client.RevealSpinInterval
+
+    task.spawn(function()
+        if steps > 0 then
+            for _ = 1, steps do
+                if not isOpen or token ~= revealToken then
+                    return
+                end
+                local preview = PlateGenerator.Generate("common", "preview")
+                plateLabels.main.Text = preview.main
+                plateLabels.region.Text = preview.region
+                task.wait(interval)
+            end
+        end
+
+        if not isOpen or token ~= revealToken then
+            return
+        end
+
+        applyPayload(payload, rarity)
+
+        if effectsEnabled then
+            Effects.Flash(rarity.color, 0.3)
+            Effects.PlaySound(Config.Client.Sounds.reveal[rarity.id], 0.6)
+            if not fast then
+                Effects.Shake(Config.Client.Shake[rarity.id], 0.4)
+                Effects.Burst(rarity.color, rarity.id == "blat" and 46 or 20, 0.9)
+            end
+        end
+
+        if not fast and rarity.id == "blat" then
+            Effects.Flash(Color3.fromRGB(255, 240, 190), 0.45)
+            Effects.Burst(Color3.fromRGB(255, 215, 100), 30, 1.2)
+        end
+
+        local autoCloseDelay = Config.Client.AutoCloseDelay[rarity.id]
+        if autoCloseDelay and not fast then
+            task.delay(autoCloseDelay + 0.5, function()
+                if isOpen and token == revealToken then
+                    RollReveal.Close()
+                end
+            end)
+        end
+
+        if fast then
+            task.delay(2.2, function()
+                if isOpen and token == revealToken then
+                    RollReveal.Close()
+                end
+            end)
+        end
+    end)
+end
+
+return RollReveal
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0006">
+      <Properties>
+        <string name="Name">InventoryView</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    InventoryView.luau
+    Коллекция: фильтры, сетка карточек, экипировка на голову/стену,
+    продажа одного номера и оптовая продажа мусора.
+--]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Net = require(Shared.Net)
+local Util = require(Shared.Util)
+
+local GameState = require(script.Parent.Parent.Controllers.GameState)
+local Notifications = require(script.Parent.Notifications)
+local Theme = require(script.Parent.Theme)
+local UIRouter = require(script.Parent.UIRouter)
+local Widgets = require(script.Parent.Widgets)
+
+local InventoryView = {}
+
+local page = nil
+local grid = nil
+local scroll = nil
+local subtitle = nil
+local emptyLabel = nil
+local selectionLabel = nil
+local filtersRow = nil
+local actionButtons = {}
+local filterButtons = {}
+
+local currentFilter = "all"
+local selectedId = nil
+local pendingSellId = nil
+
+local FILTERS = {
+    { id = "all", name = "ВСЕ" },
+    { id = "common", name = "ОБЫЧНЫЕ" },
+    { id = "neat", name = "ЗЕРКАЛА" },
+    { id = "digits", name = "ТРИПЛЫ" },
+    { id = "letters", name = "БУКВЫ" },
+    { id = "blat", name = "БЛАТ" },
+}
+
+local function rarityOf(plate)
+    return Config.Rarities[plate.rarity] or Config.Rarities.common
+end
+
+local function sellPriceOf(state, plate)
+    local rarity = rarityOf(plate)
+    local zoneBonus = state.zone and state.zone.moneyBonus or 0
+    local vipMultiplier = state.passes and state.passes.vip and Config.Economy.VIPMoneyMultiplier or 1
+    return math.max(1, math.floor(rarity.sellPrice * (1 + zoneBonus) * vipMultiplier))
+end
+
+local function sortPlates(list)
+    table.sort(list, function(left, right)
+        local leftRarity = rarityOf(left)
+        local rightRarity = rarityOf(right)
+        if leftRarity.index ~= rightRarity.index then
+            return leftRarity.index > rightRarity.index
+        end
+        return (left.rolledAt or 0) > (right.rolledAt or 0)
+    end)
+    return list
+end
+
+local function findSelected(state)
+    if not selectedId then
+        return nil
+    end
+    for _, plate in ipairs(state.inventory) do
+        if plate.id == selectedId then
+            return plate
+        end
+    end
+    return nil
+end
+
+local function updateSelectionVisuals(state)
+    for _, card in ipairs(grid:GetChildren()) do
+        if card:IsA("Frame") then
+            local stroke = card:FindFirstChildOfClass("UIStroke")
+            local plateId = card:GetAttribute("PlateId")
+            if stroke then
+                if plateId and plateId == selectedId then
+                    stroke.Color = Theme.Colors.accent
+                    stroke.Thickness = 2
+                    stroke.Transparency = 0
+                else
+                    local plateRarity = card:GetAttribute("Rarity")
+                    local rarity = plateRarity and Config.Rarities[plateRarity] or Config.Rarities.common
+                    stroke.Color = rarity.color
+                    stroke.Thickness = 1
+                    stroke.Transparency = 0.45
+                end
+            end
+        end
+    end
+
+    local plate = findSelected(state)
+    local hasSelection = plate ~= nil
+
+    for _, button in pairs(actionButtons) do
+        Widgets.SetButtonEnabled(button, hasSelection)
+    end
+    Widgets.SetButtonEnabled(actionButtons.sellAll, true)
+
+    if plate then
+        selectionLabel.Text = plate.code .. "  •  " .. Util.FormatNumber(sellPriceOf(state, plate)) .. " монет"
+        selectionLabel.TextColor3 = Theme.Colors.text
+    else
+        selectionLabel.Text = "Выбери номер в коллекции"
+        selectionLabel.TextColor3 = Theme.Colors.textDim
+    end
+
+    if plate and state.equipped.head == plate.id then
+        actionButtons.head.Text = "СНЯТЬ"
+    else
+        actionButtons.head.Text = "НА ГОЛОВУ"
+    end
+
+    if plate and state.equipped.wall == plate.id then
+        actionButtons.wall.Text = "СНЯТЬ"
+    else
+        actionButtons.wall.Text = "НА СТЕНУ"
+    end
+
+    if pendingSellId and pendingSellId ~= selectedId then
+        pendingSellId = nil
+        actionButtons.sell.Text = "ПРОДАТЬ"
+    end
+end
+
+local function createCard(state, plate, order)
+    local rarity = rarityOf(plate)
+    local isHead = state.equipped.head == plate.id
+    local isWall = state.equipped.wall == plate.id
+
+    local card = Widgets.Panel(grid, {
+        properties = {
+            Size = UDim2.fromOffset(150, 184),
+            LayoutOrder = order,
+        },
+        corner = 10,
+        color = Theme.Colors.panelLight,
+        strokeColor = rarity.color,
+        strokeTransparency = 0.45,
+    })
+    card:SetAttribute("PlateId", plate.id)
+    card:SetAttribute("Rarity", plate.rarity)
+
+    Widgets.Plate(card, {
+        Size = UDim2.fromOffset(130, 62),
+        Position = UDim2.fromOffset(10, 10),
+        plate = plate,
+        maxTextSize = 24,
+        strokeThickness = 3,
+        corner = 6,
+        rusTextSize = 6,
+        footerTextSize = 7,
+    })
+
+    Widgets.Label(card, {
+        Size = UDim2.fromOffset(130, 16),
+        Position = UDim2.fromOffset(10, 78),
+        Text = string.upper(rarity.name),
+        Font = Theme.Fonts.bold,
+        TextSize = 10,
+        Color = rarity.color,
+    })
+
+    Widgets.Label(card, {
+        Size = UDim2.fromOffset(130, 18),
+        Position = UDim2.fromOffset(10, 96),
+        Text = Util.FormatNumber(sellPriceOf(state, plate)) .. " монет",
+        Font = Theme.Fonts.bold,
+        TextSize = 12,
+        Color = Theme.Colors.text,
+    })
+
+    local equippedText = nil
+    if isHead then
+        equippedText = "НА ГОЛОВЕ"
+    elseif isWall then
+        equippedText = "В ГАРАЖЕ"
+    end
+
+    if equippedText then
+        local badge = Widgets.Label(card, {
+            Size = UDim2.fromOffset(130, 14),
+            Position = UDim2.fromOffset(10, 118),
+            Text = equippedText,
+            Font = Theme.Fonts.black,
+            TextSize = 9,
+            Color = Theme.Colors.accent,
+        })
+        badge.ZIndex = 4
+    end
+
+    local dateLabel = Widgets.Label(card, {
+        Size = UDim2.fromOffset(130, 14),
+        Position = UDim2.fromOffset(10, 156),
+        Text = os.date("%d.%m.%Y", plate.rolledAt or os.time()),
+        Font = Theme.Fonts.regular,
+        TextSize = 9,
+        Color = Theme.Colors.textMuted,
+    })
+    dateLabel.ZIndex = 4
+
+    if plate.flavor then
+        local flavor = Widgets.Label(card, {
+            Size = UDim2.fromOffset(130, 14),
+            Position = UDim2.fromOffset(10, 140),
+            Text = plate.flavor,
+            Font = Theme.Fonts.regular,
+            TextSize = 8,
+            Color = rarity.color,
+            zIndex = 4,
+        })
+        flavor.TextTruncate = Enum.TextTruncate.AtEnd
+    end
+
+    local hitbox = Theme.Create("TextButton", {
+        Parent = card,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 5,
+    })
+
+    hitbox.MouseEnter:Connect(function()
+        card.BackgroundColor3 = Theme.Colors.panelElevated
+    end)
+
+    hitbox.MouseLeave:Connect(function()
+        card.BackgroundColor3 = Theme.Colors.panelLight
+    end)
+
+    hitbox.MouseButton1Click:Connect(function()
+        selectedId = plate.id
+        pendingSellId = nil
+        actionButtons.sell.Text = "ПРОДАТЬ"
+        updateSelectionVisuals(state)
+    end)
+end
+
+local function styleFilter(button, active)
+    local color = active and Theme.Colors.accent or Theme.Colors.panelLight
+    button:SetAttribute("BaseColor", color)
+    button:SetAttribute("BaseTextColor", active and Theme.Colors.black or Theme.Colors.textDim)
+    button.BackgroundColor3 = color
+    button.TextColor3 = active and Theme.Colors.black or Theme.Colors.textDim
+end
+
+local function rebuild(state)
+    local snapshot = state or GameState.Get()
+    if not snapshot then
+        return
+    end
+
+    Widgets.Clear(grid)
+
+    local list = {}
+    for _, plate in ipairs(snapshot.inventory) do
+        if currentFilter == "all" or plate.rarity == currentFilter then
+            table.insert(list, plate)
+        end
+    end
+    sortPlates(list)
+
+    for index, plate in ipairs(list) do
+        createCard(snapshot, plate, index)
+    end
+
+    if selectedId and not findSelected(snapshot) then
+        selectedId = nil
+    end
+
+    emptyLabel.Visible = #list == 0
+    emptyLabel.Text = currentFilter == "all" and "ПОКА ПУСТО — КРУТИ ГЕНЕРАТОР" or "В ЭТОМ ФИЛЬТРЕ НОМЕРОВ НЕТ"
+
+    subtitle.Text = string.format(
+        "%d / %d слотов  •  %s",
+        snapshot.usedSlots,
+        snapshot.slots,
+        snapshot.zone and snapshot.zone.name or "Гараж"
+    )
+
+    updateSelectionVisuals(snapshot)
+end
+
+function InventoryView.Init(parent)
+    local localContent
+    page, localContent, subtitle = Widgets.ModalPage(parent, {
+        title = "КОЛЛЕКЦИЯ",
+        subtitle = "0 / 0 слотов",
+        onClose = function()
+            UIRouter.Close()
+        end,
+    })
+
+    filtersRow = Theme.Create("Frame", {
+        Parent = localContent,
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundTransparency = 1,
+        ZIndex = 33,
+    })
+
+    for index, filter in ipairs(FILTERS) do
+        local filterData = filter
+        local button = Widgets.Button(filtersRow, {
+            text = filterData.name,
+            size = UDim2.new(1 / #FILTERS, -6, 1, 0),
+            position = UDim2.new((index - 1) / #FILTERS, 3, 0, 0),
+            fontSize = 9,
+            color = Theme.Colors.panelLight,
+            textColor = Theme.Colors.textDim,
+            corner = 8,
+            zIndex = 34,
+            onClick = function()
+                currentFilter = filterData.id
+                for filterId, buttonRef in pairs(filterButtons) do
+                    styleFilter(buttonRef, filterId == currentFilter)
+                end
+                selectedId = nil
+                pendingSellId = nil
+                actionButtons.sell.Text = "ПРОДАТЬ"
+                rebuild(GameState.Get())
+            end,
+        })
+        filterButtons[filterData.id] = button
+        styleFilter(button, filterData.id == currentFilter)
+    end
+
+    scroll = Widgets.Scroll(localContent, {
+        size = UDim2.new(1, 0, 1, -142),
+        position = UDim2.fromOffset(0, 44),
+        padding = 4,
+        zIndex = 33,
+    })
+
+    local gridLayout = Instance.new("UIGridLayout")
+    gridLayout.CellSize = UDim2.fromOffset(150, 184)
+    gridLayout.CellPadding = UDim2.fromOffset(8, 8)
+    gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+    gridLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+    gridLayout.Parent = scroll
+
+    -- Карточки кладём прямо в ScrollFrame: UIGridLayout уже его ребёнок.
+    grid = scroll
+
+    emptyLabel = Widgets.Label(localContent, {
+        Size = UDim2.new(1, 0, 0, 30),
+        Position = UDim2.new(0, 0, 0, 190),
+        Text = "ПОКА ПУСТО — КРУТИ ГЕНЕРАТОР",
+        Font = Theme.Fonts.bold,
+        TextSize = 12,
+        Color = Theme.Colors.textMuted,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 34,
+    })
+
+    local footer = Widgets.Panel(localContent, {
+        properties = {
+            Size = UDim2.new(1, 0, 0, 92),
+            Position = UDim2.new(0, 0, 1, -92),
+        },
+        corner = 12,
+        color = Theme.Colors.panelLight,
+        strokeColor = Theme.Colors.strokeSoft,
+    })
+
+    selectionLabel = Widgets.Label(footer, {
+        Size = UDim2.new(1, -28, 0, 28),
+        Position = UDim2.fromOffset(14, 8),
+        Text = "Выбери номер в коллекции",
+        Font = Theme.Fonts.bold,
+        TextSize = 13,
+        Color = Theme.Colors.textDim,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    })
+
+    local buttonsRow = Theme.Create("Frame", {
+        Parent = footer,
+        Size = UDim2.new(1, -28, 0, 40),
+        Position = UDim2.fromOffset(14, 42),
+        BackgroundTransparency = 1,
+        ZIndex = 34,
+    })
+
+    actionButtons.head = Widgets.Button(buttonsRow, {
+        text = "НА ГОЛОВУ",
+        size = UDim2.new(0.25, -6, 1, 0),
+        position = UDim2.new(0, 0, 0, 0),
+        fontSize = 10,
+        color = Theme.Colors.blue,
+        textColor = Theme.Colors.black,
+        zIndex = 35,
+        onClick = function()
+            if not selectedId then
+                return
+            end
+            local state = GameState.Get()
+            if state and state.equipped.head == selectedId then
+                Net.Get("Unequip"):FireServer("head")
+            else
+                Net.Get("Equip"):FireServer(selectedId, "head")
+            end
+        end,
+    })
+
+    actionButtons.wall = Widgets.Button(buttonsRow, {
+        text = "НА СТЕНУ",
+        size = UDim2.new(0.25, -6, 1, 0),
+        position = UDim2.new(0.25, 0, 0, 0),
+        fontSize = 10,
+        color = Theme.Colors.purple,
+        textColor = Theme.Colors.white,
+        zIndex = 35,
+        onClick = function()
+            if not selectedId then
+                return
+            end
+            local state = GameState.Get()
+            if state and state.equipped.wall == selectedId then
+                Net.Get("Unequip"):FireServer("wall")
+            else
+                Net.Get("Equip"):FireServer(selectedId, "wall")
+            end
+        end,
+    })
+
+    actionButtons.sell = Widgets.Button(buttonsRow, {
+        text = "ПРОДАТЬ",
+        size = UDim2.new(0.25, -6, 1, 0),
+        position = UDim2.new(0.5, 0, 0, 0),
+        fontSize = 10,
+        color = Theme.Colors.red,
+        textColor = Theme.Colors.white,
+        zIndex = 35,
+        onClick = function()
+            if not selectedId then
+                return
+            end
+            if pendingSellId == selectedId then
+                Net.Get("Sell"):FireServer(selectedId)
+                pendingSellId = nil
+                selectedId = nil
+                actionButtons.sell.Text = "ПРОДАТЬ"
+            else
+                pendingSellId = selectedId
+                actionButtons.sell.Text = "ТОЧНО?"
+                local plateId = selectedId
+                task.delay(3, function()
+                    if pendingSellId == plateId then
+                        pendingSellId = nil
+                        actionButtons.sell.Text = "ПРОДАТЬ"
+                    end
+                end)
+            end
+        end,
+    })
+
+    actionButtons.sellAll = Widgets.Button(buttonsRow, {
+        text = "ПРОДАТЬ МУСОР",
+        size = UDim2.new(0.25, -6, 1, 0),
+        position = UDim2.new(0.75, 0, 0, 0),
+        fontSize = 9,
+        color = Theme.Colors.panel,
+        textColor = Theme.Colors.text,
+        zIndex = 35,
+        onClick = function()
+            Net.Get("SellAll"):FireServer()
+        end,
+    })
+
+    for _, button in pairs(actionButtons) do
+        Widgets.SetButtonEnabled(button, false)
+    end
+    Widgets.SetButtonEnabled(actionButtons.sellAll, true)
+
+    UIRouter.Register("inventory", page)
+
+    UIRouter.Opened:Connect(function(name)
+        if name == "inventory" then
+            rebuild(GameState.Get())
+        end
+    end)
+
+    GameState.Changed:Connect(function(snapshot)
+        if page.Visible then
+            rebuild(snapshot)
+        end
+    end)
+end
+
+return InventoryView
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0007">
+      <Properties>
+        <string name="Name">ShopView</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    ShopView.luau
+    Две вкладки: прокачка (и витрина текущих шансов) и донат.
+    Все покупки валидируются сервером; клиент только показывает цены.
+--]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Net = require(Shared.Net)
+local Util = require(Shared.Util)
+
+local GameState = require(script.Parent.Parent.Controllers.GameState)
+local Theme = require(script.Parent.Theme)
+local UIRouter = require(script.Parent.UIRouter)
+local Widgets = require(script.Parent.Widgets)
+
+local ShopView = {}
+
+local page = nil
+local subtitle = nil
+local upgradesTab = nil
+local donateTab = nil
+local tabButtons = {}
+local upgradeCards = {}
+local passCards = {}
+local productCards = {}
+local oddsRows = {}
+local currentTab = "upgrades"
+
+local function styleTab(button, active)
+    local color = active and Theme.Colors.accent or Theme.Colors.panelLight
+    button:SetAttribute("BaseColor", color)
+    button:SetAttribute("BaseTextColor", active and Theme.Colors.black or Theme.Colors.textDim)
+    button.BackgroundColor3 = color
+    button.TextColor3 = active and Theme.Colors.black or Theme.Colors.textDim
+end
+
+local function createUpgradeCard(parent, upgradeId, order)
+    local upgrade = Config.Upgrades[upgradeId]
+
+    local card = Widgets.Panel(parent, {
+        properties = {
+            Size = UDim2.new(1, 0, 0, 158),
+            LayoutOrder = order,
+        },
+        corner = 12,
+        color = Theme.Colors.panelLight,
+        strokeColor = Theme.Colors.strokeSoft,
+    })
+
+    local iconBox = Widgets.Panel(card, {
+        properties = {
+            Size = UDim2.fromOffset(40, 40),
+            Position = UDim2.fromOffset(12, 12),
+        },
+        corner = 9,
+        color = Theme.Colors.bgDeep,
+        strokeColor = Theme.Colors.accent,
+        strokeTransparency = 0.5,
+    })
+
+    Widgets.Label(iconBox, {
+        Size = UDim2.fromScale(1, 1),
+        Text = upgrade.icon,
+        Font = Theme.Fonts.black,
+        TextSize = 15,
+        Color = Theme.Colors.accent,
+        xAlign = Enum.TextXAlignment.Center,
+    })
+
+    Widgets.Label(card, {
+        Size = UDim2.new(1, -160, 0, 20),
+        Position = UDim2.fromOffset(62, 12),
+        Text = upgrade.name,
+        Font = Theme.Fonts.bold,
+        TextSize = 15,
+        Color = Theme.Colors.text,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    })
+
+    local levelLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -160, 0, 16),
+        Position = UDim2.fromOffset(62, 34),
+        Text = "УРОВЕНЬ 0 / 0",
+        Font = Theme.Fonts.bold,
+        TextSize = 9,
+        Color = Theme.Colors.accent,
+    })
+
+    Widgets.Label(card, {
+        Size = UDim2.new(1, -24, 0, 32),
+        Position = UDim2.fromOffset(12, 58),
+        Text = upgrade.description,
+        Font = Theme.Fonts.regular,
+        TextSize = 11,
+        Color = Theme.Colors.textDim,
+        wrapped = true,
+    })
+
+    local effectLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -160, 0, 18),
+        Position = UDim2.fromOffset(12, 104),
+        Text = "— → —",
+        Font = Theme.Fonts.bold,
+        TextSize = 12,
+        Color = Theme.Colors.green,
+    })
+
+    local costLabel = Widgets.Label(card, {
+        Size = UDim2.new(1, -150, 0, 18),
+        Position = UDim2.fromOffset(12, 128),
+        Text = "—",
+        Font = Theme.Fonts.regular,
+        TextSize = 11,
+        Color = Theme.Colors.textDim,
+    })
+
+    local buyButton = Widgets.Button(card, {
+        text = "КУПИТЬ",
+        size = UDim2.fromOffset(132, 38),
+        position = UDim2.new(1, -14, 1, -46),
+        anchorPoint = Vector2.new(1, 0),
+        fontSize = 12,
+        color = Theme.Colors.green,
+        textColor = Theme.Colors.black,
+        zIndex = 34,
+        onClick = function()
+            Net.Get("BuyUpgrade"):FireServer(upgradeId)
+        end,
+    })
+
+    upgradeCards[upgradeId] = {
+        level = levelLabel,
+        effect = effectLabel,
+        cost = costLabel,
+        button = buyButton,
+    }
+end
+
+local function createOddsPanel(parent, order)
+    local panel = Widgets.Panel(parent, {
+        properties = {
+            Size = UDim2.new(1, 0, 0, 246),
+            LayoutOrder = order,
+        },
+        corner = 12,
+        color = Theme.Colors.panel,
+        strokeColor = Theme.Colors.strokeSoft,
+    })
+
+    Widgets.Label(panel, {
+        Size = UDim2.new(1, -28, 0, 22),
+        Position = UDim2.fromOffset(14, 12),
+        Text = "ТЕКУЩИЕ ШАНСЫ С УЧЁТОМ ТВОЕЙ УДАЧИ",
+        Font = Theme.Fonts.black,
+        TextSize = 12,
+        Color = Theme.Colors.text,
+    })
+
+    Widgets.Label(panel, {
+        Size = UDim2.new(1, -28, 0, 16),
+        Position = UDim2.fromOffset(14, 34),
+        Text = "Шансы считает сервер. Геймпасс и зелья уже включены.",
+        Font = Theme.Fonts.regular,
+        TextSize = 9,
+        Color = Theme.Colors.textMuted,
+    })
+
+    for index, rarityId in ipairs(Config.RarityOrder) do
+        local rarity = Config.Rarities[rarityId]
+        local y = 60 + (index - 1) * 34
+
+        local dot = Theme.Create("Frame", {
+            Parent = panel,
+            Size = UDim2.fromOffset(8, 8),
+            Position = UDim2.fromOffset(16, y + 9),
+            BackgroundColor3 = rarity.color,
+            BorderSizePixel = 0,
+        })
+        Theme.Round(dot, 4)
+
+        Widgets.Label(panel, {
+            Size = UDim2.new(0.5, -30, 0, 26),
+            Position = UDim2.fromOffset(30, y),
+            Text = rarity.name,
+            Font = Theme.Fonts.bold,
+            TextSize = 12,
+            Color = Theme.Colors.text,
+        })
+
+        local chanceLabel = Widgets.Label(panel, {
+            Size = UDim2.new(0.25, -10, 0, 26),
+            Position = UDim2.new(0.55, 0, 0, y),
+            Text = "—",
+            Font = Theme.Fonts.bold,
+            TextSize = 12,
+            Color = rarity.color,
+            xAlign = Enum.TextXAlignment.Right,
+        })
+
+        local oneInLabel = Widgets.Label(panel, {
+            Size = UDim2.new(0.2, -10, 0, 26),
+            Position = UDim2.new(0.8, 0, 0, y),
+            Text = "—",
+            Font = Theme.Fonts.regular,
+            TextSize = 10,
+            Color = Theme.Colors.textDim,
+            xAlign = Enum.TextXAlignment.Right,
+        })
+
+        oddsRows[rarityId] = {
+            chance = chanceLabel,
+            oneIn = oneInLabel,
+        }
+    end
+end
+
+local function createDonateCard(parent, options, order)
+    local compact = Theme.GetViewport().X < 900
+    local cardHeight = options.height or 96
+    if compact then
+        cardHeight = 140
+    end
+
+    local card = Widgets.Panel(parent, {
+        properties = {
+            Size = UDim2.new(1, 0, 0, cardHeight),
+            LayoutOrder = order,
+        },
+        corner = 12,
+        color = Theme.Colors.panelLight,
+        strokeColor = options.color or Theme.Colors.strokeSoft,
+        strokeTransparency = 0.5,
+    })
+
+    local badge = Widgets.Panel(card, {
+        properties = {
+            Size = UDim2.fromOffset(46, 46),
+            Position = UDim2.fromOffset(12, 14),
+        },
+        corner = 10,
+        color = Theme.Colors.bgDeep,
+        strokeColor = options.color or Theme.Colors.accent,
+        strokeTransparency = 0.4,
+    })
+
+    Widgets.Label(badge, {
+        Size = UDim2.fromScale(1, 1),
+        Text = options.badge,
+        Font = Theme.Fonts.black,
+        TextSize = 12,
+        Color = options.color or Theme.Colors.accent,
+        xAlign = Enum.TextXAlignment.Center,
+    })
+
+    Widgets.Label(card, {
+        Size = UDim2.new(1, compact and -190 or -220, 0, 20),
+        Position = UDim2.fromOffset(70, 14),
+        Text = options.name,
+        Font = Theme.Fonts.bold,
+        TextSize = 15,
+        Color = Theme.Colors.text,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    })
+
+    Widgets.Label(card, {
+        Size = compact and UDim2.new(1, -28, 0, 30) or UDim2.new(1, -220, 0, 48),
+        Position = compact and UDim2.fromOffset(12, 64) or UDim2.fromOffset(70, 34),
+        Text = options.description,
+        Font = Theme.Fonts.regular,
+        TextSize = 10,
+        Color = Theme.Colors.textDim,
+        wrapped = true,
+    })
+
+    local buyButton = Widgets.Button(card, {
+        text = tostring(options.price) .. " R$",
+        size = compact and UDim2.fromOffset(120, 36) or UDim2.fromOffset(132, 40),
+        position = compact and UDim2.new(1, -12, 1, -10) or UDim2.new(1, -14, 0, 28),
+        anchorPoint = compact and Vector2.new(1, 1) or Vector2.new(1, 0),
+        fontSize = compact and 11 or 13,
+        color = options.color or Theme.Colors.accent,
+        textColor = Theme.Colors.black,
+        zIndex = 34,
+        onClick = options.onClick,
+    })
+
+    return buyButton
+end
+
+local function refresh(state)
+    local snapshot = state or GameState.Get()
+    if not snapshot then
+        return
+    end
+
+    subtitle.Text = string.format(
+        "Баланс: %s монет  •  удача x%.2f  •  %s",
+        Util.FormatNumber(snapshot.money),
+        snapshot.luck or 1,
+        snapshot.zone and snapshot.zone.name or ""
+    )
+
+    for upgradeId, card in pairs(upgradeCards) do
+        local upgrade = Config.Upgrades[upgradeId]
+        local level = snapshot.levels[upgradeId] or 0
+        local cost = Config.GetUpgradeCost(upgradeId, level)
+        local currentValue = Config.GetUpgradeValue(upgradeId, level)
+
+        card.level.Text = string.format("УРОВЕНЬ %d / %d", level, upgrade.maxLevel)
+
+        if cost then
+            local nextValue = Config.GetUpgradeValue(upgradeId, level + 1)
+            card.effect.Text = upgrade.FormatValue(currentValue) .. "  →  " .. upgrade.FormatValue(nextValue)
+            card.cost.Text = "Цена: " .. Util.FormatNumber(cost) .. " монет"
+            card.cost.TextColor3 = snapshot.money >= cost and Theme.Colors.textDim or Theme.Colors.red
+            card.button.Text = "КУПИТЬ"
+            Widgets.SetButtonEnabled(card.button, snapshot.money >= cost)
+        else
+            card.effect.Text = "Максимальный уровень"
+            card.cost.Text = "Все улучшения куплены"
+            card.cost.TextColor3 = Theme.Colors.green
+            card.button.Text = "MAX"
+            Widgets.SetButtonEnabled(card.button, false)
+        end
+    end
+
+    for rarityId, row in pairs(oddsRows) do
+        local odds = snapshot.odds and snapshot.odds[rarityId]
+        if odds then
+            row.chance.Text = Util.FormatPercent(odds.chance)
+            if odds.oneIn and odds.oneIn > 1 then
+                row.oneIn.Text = "1 к " .. tostring(odds.oneIn)
+            else
+                row.oneIn.Text = "—"
+            end
+        end
+    end
+
+    for passKey, button in pairs(passCards) do
+        local owned = snapshot.passes and snapshot.passes[passKey] == true
+        if owned then
+            button.Text = "КУПЛЕНО"
+            Widgets.SetButtonEnabled(button, false)
+        else
+            button.Text = tostring(Config.Gamepasses[passKey].robux) .. " R$"
+            Widgets.SetButtonEnabled(button, true)
+        end
+    end
+
+    for _, button in pairs(productCards) do
+        Widgets.SetButtonEnabled(button, true)
+    end
+end
+
+local function setTab(tab)
+    currentTab = tab
+    upgradesTab.Visible = tab == "upgrades"
+    donateTab.Visible = tab == "donate"
+    for name, button in pairs(tabButtons) do
+        styleTab(button, name == tab)
+    end
+end
+
+function ShopView.Init(parent)
+    local localContent
+    page, localContent, subtitle = Widgets.ModalPage(parent, {
+        title = "МАГАЗИН",
+        subtitle = "Прокачка и поддержка проекта",
+        onClose = function()
+            UIRouter.Close()
+        end,
+    })
+
+    local tabsRow = Theme.Create("Frame", {
+        Parent = localContent,
+        Size = UDim2.new(1, 0, 0, 38),
+        BackgroundTransparency = 1,
+        ZIndex = 33,
+    })
+
+    tabButtons.upgrades = Widgets.Button(tabsRow, {
+        text = "ПРОКАЧКА",
+        size = UDim2.new(0.5, -6, 1, 0),
+        position = UDim2.fromOffset(0, 0),
+        fontSize = 12,
+        color = Theme.Colors.accent,
+        textColor = Theme.Colors.black,
+        zIndex = 34,
+        onClick = function()
+            setTab("upgrades")
+        end,
+    })
+
+    tabButtons.donate = Widgets.Button(tabsRow, {
+        text = "ДОНАТ",
+        size = UDim2.new(0.5, -6, 1, 0),
+        position = UDim2.new(0.5, 6, 0, 0),
+        fontSize = 12,
+        color = Theme.Colors.panelLight,
+        textColor = Theme.Colors.textDim,
+        zIndex = 34,
+        onClick = function()
+            setTab("donate")
+        end,
+    })
+
+    local body = Theme.Create("Frame", {
+        Parent = localContent,
+        Size = UDim2.new(1, 0, 1, -48),
+        Position = UDim2.fromOffset(0, 48),
+        BackgroundTransparency = 1,
+        ZIndex = 33,
+    })
+
+    upgradesTab = Theme.Create("Frame", {
+        Parent = body,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Visible = true,
+        ZIndex = 33,
+    })
+
+    local upgradesScroll = Widgets.Scroll(upgradesTab, {
+        size = UDim2.fromScale(1, 1),
+        padding = 6,
+        zIndex = 33,
+    })
+    Theme.List(upgradesScroll, Enum.FillDirection.Vertical, 10)
+
+    for index, upgradeId in ipairs(Config.UpgradeOrder) do
+        createUpgradeCard(upgradesScroll, upgradeId, index)
+    end
+
+    createOddsPanel(upgradesScroll, 10)
+
+    donateTab = Theme.Create("Frame", {
+        Parent = body,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Visible = false,
+        ZIndex = 33,
+    })
+
+    local donateScroll = Widgets.Scroll(donateTab, {
+        size = UDim2.fromScale(1, 1),
+        padding = 6,
+        zIndex = 33,
+    })
+    Theme.List(donateScroll, Enum.FillDirection.Vertical, 10)
+
+    local sectionOrder = 1
+
+    local passHeader = Widgets.Label(donateScroll, {
+        Size = UDim2.new(1, 0, 0, 24),
+        Text = "GAME PASSES — НАВСЕГДА",
+        Font = Theme.Fonts.black,
+        TextSize = 12,
+        Color = Theme.Colors.accent,
+        LayoutOrder = sectionOrder,
+        zIndex = 34,
+    })
+    sectionOrder = sectionOrder + 1
+
+    for _, passKey in ipairs(Config.GamepassOrder) do
+        local currentPassKey = passKey
+        local passConfig = Config.Gamepasses[currentPassKey]
+        local button = createDonateCard(donateScroll, {
+            name = passConfig.name,
+            badge = passConfig.badge,
+            description = passConfig.description,
+            price = passConfig.robux,
+            color = passConfig.color,
+            height = 96,
+            onClick = function()
+                Net.Get("PromptGamepass"):FireServer(currentPassKey)
+            end,
+        }, sectionOrder)
+        passCards[currentPassKey] = button
+        sectionOrder = sectionOrder + 1
+    end
+
+    local productHeader = Widgets.Label(donateScroll, {
+        Size = UDim2.new(1, 0, 0, 28),
+        Text = "DEVELOPER PRODUCTS — РАЗОВЫЕ ПОКУПКИ",
+        Font = Theme.Fonts.black,
+        TextSize = 12,
+        Color = Theme.Colors.blue,
+        LayoutOrder = sectionOrder + 1,
+        zIndex = 34,
+    })
+    sectionOrder = sectionOrder + 2
+
+    for _, productKey in ipairs(Config.ProductOrder) do
+        local currentProductKey = productKey
+        local productConfig = Config.Products[currentProductKey]
+        local button = createDonateCard(donateScroll, {
+            name = productConfig.name,
+            badge = productConfig.kind == "boost" and "x2" or "$",
+            description = productConfig.description,
+            price = productConfig.robux,
+            color = productConfig.kind == "boost" and Theme.Colors.purple or Theme.Colors.green,
+            height = 96,
+            onClick = function()
+                Net.Get("PromptProduct"):FireServer(currentProductKey)
+            end,
+        }, sectionOrder)
+        productCards[currentProductKey] = button
+        sectionOrder = sectionOrder + 1
+    end
+
+    local note = Widgets.Label(donateScroll, {
+        Size = UDim2.new(1, 0, 0, 40),
+        Text = "Покупки поддерживают разработку и обновления. Спасибо, что играешь!",
+        Font = Theme.Fonts.regular,
+        TextSize = 10,
+        Color = Theme.Colors.textMuted,
+        wrapped = true,
+        LayoutOrder = sectionOrder + 1,
+        zIndex = 34,
+    })
+
+    UIRouter.Register("shop", page)
+
+    UIRouter.Opened:Connect(function(name)
+        if name == "shop" then
+            refresh(GameState.Get())
+        end
+    end)
+
+    GameState.Changed:Connect(function(snapshot)
+        if page.Visible then
+            refresh(snapshot)
+        end
+    end)
+
+    setTab("upgrades")
+end
+
+return ShopView
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0008">
+      <Properties>
+        <string name="Name">QuestView</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    QuestView.luau
+    Журнал заказов + диалог с NPC.
+    Диалог приходит с сервера (remote Dialogue), клиент только отображает
+    и отправляет AcceptQuest / ClaimQuest.
+--]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Net = require(Shared.Net)
+local QuestData = require(Shared.QuestData)
+local Util = require(Shared.Util)
+
+local GameState = require(script.Parent.Parent.Controllers.GameState)
+local Theme = require(script.Parent.Theme)
+local UIRouter = require(script.Parent.UIRouter)
+local Widgets = require(script.Parent.Widgets)
+
+local QuestView = {}
+
+local page = nil
+local subtitle = nil
+local zoneLabel = nil
+local questTitle = nil
+local questNpc = nil
+local questDescription = nil
+local questHint = nil
+local questStatus = nil
+local questProgressLabel = nil
+local questProgressFill = nil
+local questReward = nil
+local timelineRows = {}
+
+local dialogueLayer = nil
+local dialogueCard = nil
+local dialoguePortrait = nil
+local dialoguePortraitLabel = nil
+local dialogueName = nil
+local dialogueRole = nil
+local dialogueText = nil
+local dialogueProgress = nil
+local dialogueCompleted = nil
+local primaryButton = nil
+local sellAllButton = nil
+local closeButton = nil
+local dialogueMode = nil
+
+local function refreshTimeline(snapshot)
+    local quest = snapshot.quest
+    for index, row in ipairs(timelineRows) do
+        local questConfig = QuestData.Quests[index]
+        local isCompleted = index <= quest.completed
+        local isActive = index == quest.index
+
+        if isCompleted then
+            row.marker.Text = "OK"
+            row.marker.TextColor3 = Theme.Colors.green
+            row.title.TextColor3 = Theme.Colors.textDim
+            row.status.Text = "СДАНО"
+            row.status.TextColor3 = Theme.Colors.green
+            row.card.BackgroundTransparency = 0.55
+        elseif isActive then
+            row.marker.Text = tostring(index)
+            row.marker.TextColor3 = Theme.Colors.accent
+            row.title.TextColor3 = Theme.Colors.text
+            row.status.Text = quest.ready and "ГОТОВО" or (quest.accepted and "В РАБОТЕ" or "ДОСТУПЕН")
+            row.status.TextColor3 = quest.ready and Theme.Colors.accent or Theme.Colors.blue
+            row.card.BackgroundTransparency = 0
+        else
+            row.marker.Text = tostring(index)
+            row.marker.TextColor3 = Theme.Colors.textMuted
+            row.title.TextColor3 = Theme.Colors.textMuted
+            row.status.Text = "ЗАКРЫТО"
+            row.status.TextColor3 = Theme.Colors.textMuted
+            row.card.BackgroundTransparency = 0.6
+        end
+
+        row.title.Text = questConfig.title
+        row.meta.Text = QuestData.GetNpcName(questConfig.npc) .. "  •  " .. questConfig.short
+    end
+end
+
+local function refresh(state)
+    local snapshot = state or GameState.Get()
+    if not snapshot or not questTitle then
+        return
+    end
+
+    local quest = snapshot.quest
+    local total = quest.total
+    local completed = quest.completed
+
+    subtitle.Text = string.format("Сюжет: %d / %d  •  %s", completed, total, quest.zoneName or "—")
+    zoneLabel.Text = "ЛОКАЦИЯ: " .. string.upper(quest.zoneName or "—")
+
+    if quest.index > total then
+        questTitle.Text = "СЮЖЕТ ПРОЙДЕН"
+        questNpc.Text = "ВСЕ ЗАКАЗЫ ВЫПОЛНЕНЫ"
+        questDescription.Text = "Теперь твоя цель — коллекция, блатные номера и место в топе сервера."
+        questHint.Text = "Крути генератор, прокачивай удачу и собирай лучшие номера."
+        questStatus.Text = "ЛЕГЕНДА"
+        questStatus.TextColor3 = Theme.Colors.accent
+        questProgressLabel.Text = "100%"
+        questProgressFill.Size = UDim2.fromScale(1, 1)
+        questReward.Text = "Все награды получены"
+    else
+        questTitle.Text = quest.title
+        questNpc.Text = "ЗАКАЗЧИК: " .. string.upper(quest.npcName or "NPC")
+        questDescription.Text = quest.description
+        questHint.Text = quest.hint or ""
+        questProgressLabel.Text = string.format("%d / %d", quest.progress, math.max(quest.goal, 1))
+        questProgressFill.Size = UDim2.fromScale(math.clamp(quest.progress / math.max(quest.goal, 1), 0, 1), 1)
+
+        local rewardText = "НАГРАДА: " .. Util.FormatNumber(quest.reward) .. " монет"
+        if quest.unlockZoneName then
+            rewardText = rewardText .. "  •  НОВАЯ ЛОКАЦИЯ: " .. quest.unlockZoneName
+        end
+        questReward.Text = rewardText
+
+        if quest.ready then
+            questStatus.Text = "ГОТОВО К СДАЧЕ"
+            questStatus.TextColor3 = Theme.Colors.accent
+        elseif quest.accepted then
+            questStatus.Text = "В РАБОТЕ"
+            questStatus.TextColor3 = Theme.Colors.blue
+        else
+            questStatus.Text = "ПОГОВОРИ С NPC"
+            questStatus.TextColor3 = Theme.Colors.purple
+        end
+    end
+
+    refreshTimeline(snapshot)
+end
+
+local function buildTimelineRow(parent, index, questConfig)
+    local row = Widgets.Panel(parent, {
+        properties = {
+            Size = UDim2.new(1, 0, 0, 56),
+            LayoutOrder = index,
+        },
+        corner = 9,
+        color = Theme.Colors.panelLight,
+        strokeColor = Theme.Colors.strokeSoft,
+    })
+
+    local marker = Widgets.Label(row, {
+        Size = UDim2.fromOffset(30, 30),
+        Position = UDim2.fromOffset(12, 13),
+        Text = tostring(index),
+        Font = Theme.Fonts.black,
+        TextSize = 13,
+        Color = Theme.Colors.textMuted,
+        xAlign = Enum.TextXAlignment.Center,
+    })
+
+    local title = Widgets.Label(row, {
+        Size = UDim2.new(0.55, -50, 0, 20),
+        Position = UDim2.fromOffset(50, 10),
+        Text = questConfig.title,
+        Font = Theme.Fonts.bold,
+        TextSize = 13,
+        Color = Theme.Colors.textMuted,
+    })
+
+    local meta = Widgets.Label(row, {
+        Size = UDim2.new(0.62, -50, 0, 18),
+        Position = UDim2.fromOffset(50, 30),
+        Text = QuestData.GetNpcName(questConfig.npc) .. "  •  " .. questConfig.short,
+        Font = Theme.Fonts.regular,
+        TextSize = 9,
+        Color = Theme.Colors.textMuted,
+    })
+
+    local status = Widgets.Label(row, {
+        Size = UDim2.new(0.3, -20, 0, 20),
+        Position = UDim2.new(0.7, 0, 0, 18),
+        Text = "ЗАКРЫТО",
+        Font = Theme.Fonts.black,
+        TextSize = 9,
+        Color = Theme.Colors.textMuted,
+        xAlign = Enum.TextXAlignment.Right,
+    })
+
+    timelineRows[index] = {
+        card = row,
+        marker = marker,
+        title = title,
+        meta = meta,
+        status = status,
+    }
+end
+
+local function hideDialogue()
+    if dialogueLayer then
+        dialogueLayer.Visible = false
+    end
+end
+
+local function acceptQuest()
+    if dialogueMode ~= "accept" then
+        return
+    end
+    Widgets.SetButtonEnabled(primaryButton, false)
+    Net.Get("AcceptQuest"):FireServer()
+end
+
+local function claimQuest()
+    if dialogueMode ~= "claim" then
+        return
+    end
+    Widgets.SetButtonEnabled(primaryButton, false)
+    Net.Get("ClaimQuest"):FireServer()
+end
+
+local function buildDialogue(screenGui)
+    local viewport = Theme.GetViewport()
+    local width = math.clamp(viewport.X - 32, 320, 780)
+    local isMobile = viewport.X < 900
+    local height = isMobile and 370 or 318
+
+    dialogueLayer = Theme.Create("Frame", {
+        Parent = screenGui,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Visible = false,
+        ZIndex = 45,
+    })
+
+    local backdrop = Theme.Create("TextButton", {
+        Parent = dialogueLayer,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+        BackgroundTransparency = 0.45,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 45,
+    })
+    backdrop.MouseButton1Click:Connect(hideDialogue)
+
+    dialogueCard = Theme.Create("Frame", {
+        Parent = dialogueLayer,
+        Size = UDim2.fromOffset(width, height),
+        Position = UDim2.new(0.5, 0, 1, -22),
+        AnchorPoint = Vector2.new(0.5, 1),
+        BackgroundColor3 = Theme.Colors.panel,
+        BorderSizePixel = 0,
+        ZIndex = 46,
+    })
+    Theme.Round(dialogueCard, 16)
+    Theme.Stroke(dialogueCard, Theme.Colors.stroke, 1, 0)
+
+    Theme.Create("TextButton", {
+        Parent = dialogueCard,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 46,
+    })
+
+    dialoguePortrait = Theme.Create("Frame", {
+        Parent = dialogueCard,
+        Size = UDim2.fromOffset(56, 56),
+        Position = UDim2.fromOffset(18, 16),
+        BackgroundColor3 = Theme.Colors.panelLight,
+        BorderSizePixel = 0,
+        ZIndex = 47,
+    })
+    Theme.Round(dialoguePortrait, 28)
+    Theme.Stroke(dialoguePortrait, Theme.Colors.accent, 2, 0)
+
+    dialoguePortraitLabel = Widgets.Label(dialoguePortrait, {
+        Size = UDim2.fromScale(1, 1),
+        Text = "?",
+        Font = Theme.Fonts.black,
+        TextSize = 22,
+        Color = Theme.Colors.text,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 48,
+    })
+
+    dialogueName = Widgets.Label(dialogueCard, {
+        Size = UDim2.new(1, -110, 0, 24),
+        Position = UDim2.fromOffset(88, 18),
+        Text = "NPC",
+        Font = Theme.Fonts.black,
+        TextSize = 19,
+        Color = Theme.Colors.text,
+        zIndex = 48,
+    })
+
+    dialogueRole = Widgets.Label(dialogueCard, {
+        Size = UDim2.new(1, -110, 0, 16),
+        Position = UDim2.fromOffset(88, 43),
+        Text = "",
+        Font = Theme.Fonts.regular,
+        TextSize = 10,
+        Color = Theme.Colors.textDim,
+        zIndex = 48,
+    })
+
+    dialogueText = Widgets.Label(dialogueCard, {
+        Size = UDim2.new(1, -36, 0, isMobile and 150 or 118),
+        Position = UDim2.fromOffset(18, 84),
+        Text = "",
+        Font = Theme.Fonts.regular,
+        TextSize = 13,
+        Color = Theme.Colors.text,
+        wrapped = true,
+        richText = true,
+        yAlign = Enum.TextYAlignment.Top,
+        zIndex = 48,
+    })
+
+    Theme.Create("Frame", {
+        Parent = dialogueCard,
+        Size = UDim2.new(1, -36, 0, 1),
+        Position = UDim2.new(0, 18, 0, isMobile and 242 or 210),
+        BackgroundColor3 = Theme.Colors.strokeSoft,
+        BorderSizePixel = 0,
+        ZIndex = 48,
+    })
+
+    dialogueProgress = Widgets.Label(dialogueCard, {
+        Size = UDim2.new(1, -36, 0, 20),
+        Position = UDim2.new(0, 18, 0, isMobile and 252 or 220),
+        Text = "",
+        Font = Theme.Fonts.bold,
+        TextSize = 11,
+        Color = Theme.Colors.accent,
+        textScaled = true,
+        maxTextSize = 11,
+        minTextSize = 8,
+        zIndex = 48,
+    })
+
+    dialogueCompleted = Widgets.Label(dialogueCard, {
+        Size = UDim2.new(1, -36, 0, 20),
+        Position = UDim2.new(0, 18, 0, isMobile and 274 or 242),
+        Text = "",
+        Font = Theme.Fonts.black,
+        TextSize = 11,
+        Color = Theme.Colors.green,
+        Visible = false,
+        zIndex = 48,
+    })
+
+    primaryButton = Widgets.Button(dialogueCard, {
+        text = "ВЗЯТЬ ЗАКАЗ",
+        size = UDim2.fromOffset(math.clamp(width - 190, 130, 220), 40),
+        position = UDim2.new(0, 18, 1, -54),
+        fontSize = 12,
+        color = Theme.Colors.accent,
+        textColor = Theme.Colors.black,
+        zIndex = 48,
+        onClick = function()
+            if dialogueMode == "accept" then
+                acceptQuest()
+            elseif dialogueMode == "claim" then
+                claimQuest()
+            end
+        end,
+    })
+
+    sellAllButton = Widgets.Button(dialogueCard, {
+        text = "ПРОДАТЬ МУСОР",
+        size = UDim2.fromOffset(math.clamp(width - 190, 130, 220), 40),
+        position = UDim2.new(0, 18, 1, -54),
+        fontSize = 11,
+        color = Theme.Colors.green,
+        textColor = Theme.Colors.black,
+        zIndex = 48,
+        onClick = function()
+            Widgets.SetButtonEnabled(sellAllButton, false)
+            sellAllButton.Text = "ПРОДАЁМ..."
+            Net.Get("SellAll"):FireServer()
+            task.delay(1.2, function()
+                if sellAllButton and sellAllButton.Parent then
+                    sellAllButton.Text = "ПРОДАТЬ МУСОР"
+                    Widgets.SetButtonEnabled(sellAllButton, true)
+                end
+            end)
+        end,
+    })
+    sellAllButton.Visible = false
+
+    closeButton = Widgets.Button(dialogueCard, {
+        text = "ЗАКРЫТЬ",
+        size = UDim2.fromOffset(110, 40),
+        position = UDim2.new(1, -128, 1, -54),
+        fontSize = 11,
+        color = Theme.Colors.panelLight,
+        textColor = Theme.Colors.text,
+        zIndex = 48,
+        onClick = hideDialogue,
+    })
+end
+
+function QuestView.ShowDialogue(payload)
+    if not dialogueLayer or type(payload) ~= "table" then
+        return
+    end
+
+    local wasVisible = dialogueLayer.Visible
+    local npc = payload.npc or {}
+    local quest = payload.quest or {}
+    local actions = payload.actions or {}
+
+    dialogueLayer.Visible = true
+    dialogueMode = nil
+
+    dialoguePortrait.BackgroundColor3 = npc.color or Theme.Colors.panelLight
+    dialoguePortraitLabel.Text = string.sub(npc.name or "?", 1, 1)
+    dialogueName.Text = npc.name or "NPC"
+    dialogueRole.Text = npc.role or ""
+
+    dialogueText.Text = table.concat(payload.lines or { "..." }, "\n\n")
+
+    if quest.index and quest.index <= (quest.total or 0) then
+        dialogueProgress.Text = string.format(
+            "«%s»  •  %d / %d  •  награда %s",
+            quest.title or "",
+            quest.progress or 0,
+            quest.goal or 0,
+            Util.FormatNumber(quest.reward or 0)
+        )
+    else
+        dialogueProgress.Text = "Все заказы выполнены. Теперь дело за коллекцией."
+    end
+
+    if payload.completed then
+        dialogueCompleted.Visible = true
+        dialogueCompleted.Text = string.format(
+            "ЗАКАЗ СДАН: %s  •  +%s монет",
+            payload.completed.title or "",
+            Util.FormatNumber(payload.completed.reward or 0)
+        )
+    else
+        dialogueCompleted.Visible = false
+    end
+
+    if actions.accept then
+        dialogueMode = "accept"
+        primaryButton.Text = "ВЗЯТЬ ЗАКАЗ"
+        primaryButton.Visible = true
+        sellAllButton.Visible = false
+        Widgets.SetButtonEnabled(primaryButton, true)
+    elseif actions.claim then
+        dialogueMode = "claim"
+        primaryButton.Text = "ЗАБРАТЬ НАГРАДУ"
+        primaryButton.Visible = true
+        sellAllButton.Visible = false
+        Widgets.SetButtonEnabled(primaryButton, true)
+    else
+        primaryButton.Visible = false
+        sellAllButton.Text = "ПРОДАТЬ МУСОР"
+        sellAllButton.Visible = actions.sellAll == true
+        Widgets.SetButtonEnabled(sellAllButton, true)
+    end
+
+    Widgets.SetButtonEnabled(closeButton, true)
+
+    if not wasVisible then
+        dialogueCard.Position = UDim2.new(0.5, 0, 1, 40)
+        TweenService:Create(dialogueCard, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            Position = UDim2.new(0.5, 0, 1, -22),
+        }):Play()
+    end
+end
+
+function QuestView.Init(parent, screenGui)
+    local content
+    page, content, subtitle = Widgets.ModalPage(parent, {
+        title = "ЗАКАЗЫ",
+        subtitle = "Сюжет: 0 / 7",
+        onClose = function()
+            UIRouter.Close()
+        end,
+    })
+
+    zoneLabel = Widgets.Label(content, {
+        Size = UDim2.new(1, 0, 0, 18),
+        Position = UDim2.fromOffset(0, 0),
+        Text = "ЛОКАЦИЯ: —",
+        Font = Theme.Fonts.black,
+        TextSize = 9,
+        Color = Theme.Colors.accent,
+        zIndex = 33,
+    })
+
+    local questCard = Widgets.Panel(content, {
+        properties = {
+            Size = UDim2.new(1, 0, 0, 176),
+            Position = UDim2.fromOffset(0, 24),
+        },
+        corner = 12,
+        color = Theme.Colors.panelLight,
+        strokeColor = Theme.Colors.strokeSoft,
+    })
+
+    questNpc = Widgets.Label(questCard, {
+        Size = UDim2.new(1, -190, 0, 16),
+        Position = UDim2.fromOffset(14, 12),
+        Text = "ЗАКАЗЧИК: —",
+        Font = Theme.Fonts.bold,
+        TextSize = 9,
+        Color = Theme.Colors.textDim,
+        zIndex = 34,
+    })
+
+    questTitle = Widgets.Label(questCard, {
+        Size = UDim2.new(0.68, -28, 0, 28),
+        Position = UDim2.fromOffset(14, 28),
+        Text = "—",
+        Font = Theme.Fonts.black,
+        TextSize = 19,
+        Color = Theme.Colors.text,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        zIndex = 34,
+    })
+
+    questStatus = Widgets.Label(questCard, {
+        Size = UDim2.new(0.32, -20, 0, 20),
+        Position = UDim2.new(0.68, 0, 0, 32),
+        Text = "—",
+        Font = Theme.Fonts.black,
+        TextSize = 9,
+        Color = Theme.Colors.accent,
+        xAlign = Enum.TextXAlignment.Right,
+        zIndex = 34,
+    })
+
+    questDescription = Widgets.Label(questCard, {
+        Size = UDim2.new(1, -28, 0, 40),
+        Position = UDim2.fromOffset(14, 58),
+        Text = "—",
+        Font = Theme.Fonts.regular,
+        TextSize = 11,
+        Color = Theme.Colors.textDim,
+        wrapped = true,
+        yAlign = Enum.TextYAlignment.Top,
+        zIndex = 34,
+    })
+
+    local track, fill = Widgets.ProgressBar(questCard, {
+        width = UDim2.new(1, -220, 0, 8),
+        position = UDim2.fromOffset(14, 102),
+        color = Theme.Colors.accent,
+    })
+    questProgressFill = fill
+
+    questProgressLabel = Widgets.Label(questCard, {
+        Size = UDim2.new(0, 100, 0, 20),
+        Position = UDim2.new(1, -186, 0, 94),
+        Text = "0 / 0",
+        Font = Theme.Fonts.bold,
+        TextSize = 11,
+        Color = Theme.Colors.text,
+        xAlign = Enum.TextXAlignment.Right,
+        zIndex = 34,
+    })
+
+    questHint = Widgets.Label(questCard, {
+        Size = UDim2.new(1, -28, 0, 28),
+        Position = UDim2.fromOffset(14, 116),
+        Text = "—",
+        Font = Theme.Fonts.regular,
+        TextSize = 10,
+        Color = Theme.Colors.textMuted,
+        wrapped = true,
+        yAlign = Enum.TextYAlignment.Top,
+        zIndex = 34,
+    })
+
+    questReward = Widgets.Label(questCard, {
+        Size = UDim2.new(1, -28, 0, 18),
+        Position = UDim2.fromOffset(14, 148),
+        Text = "НАГРАДА: —",
+        Font = Theme.Fonts.bold,
+        TextSize = 11,
+        Color = Theme.Colors.accent,
+        textScaled = true,
+        maxTextSize = 11,
+        minTextSize = 8,
+        zIndex = 34,
+    })
+
+    Widgets.Label(content, {
+        Size = UDim2.new(1, 0, 0, 20),
+        Position = UDim2.fromOffset(0, 210),
+        Text = "ИСТОРИЯ ЗАКАЗОВ",
+        Font = Theme.Fonts.black,
+        TextSize = 10,
+        Color = Theme.Colors.textDim,
+        zIndex = 33,
+    })
+
+    local scroll = Widgets.Scroll(content, {
+        size = UDim2.new(1, 0, 1, -236),
+        position = UDim2.fromOffset(0, 232),
+        padding = 2,
+        zIndex = 33,
+    })
+    Theme.List(scroll, Enum.FillDirection.Vertical, 6)
+
+    for index, questConfig in ipairs(QuestData.Quests) do
+        buildTimelineRow(scroll, index, questConfig)
+    end
+
+    UIRouter.Register("quests", page)
+    buildDialogue(screenGui)
+
+    UIRouter.Opened:Connect(function(name)
+        if name == "quests" then
+            refresh(GameState.Get())
+        end
+    end)
+
+    GameState.Changed:Connect(function(snapshot)
+        if page.Visible then
+            refresh(snapshot)
+        end
+    end)
+
+    refresh(GameState.Get())
+end
+
+return QuestView
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0009">
+      <Properties>
+        <string name="Name">ScreenRoot</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    ScreenRoot.luau
+    -----------------------------------------------------------------------
+    Собирает весь клиентский интерфейс кодом:
+      * HUD с деньгами, удачей и навигацией,
+      * центральный генератор с кулдауном,
+      * трекер текущего заказа,
+      * модальные окна (регистрируются во вьюхах),
+      * настройки, обучение и экран загрузки.
+
+    Не требует ручной сборки GUI в Explorer.
+--]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Net = require(Shared.Net)
+local Util = require(Shared.Util)
+
+local GameState = require(script.Parent.Parent.Controllers.GameState)
+local Effects = require(script.Parent.Parent.Controllers.Effects)
+local InventoryView = require(script.Parent.InventoryView)
+local Notifications = require(script.Parent.Notifications)
+local QuestView = require(script.Parent.QuestView)
+local RollReveal = require(script.Parent.RollReveal)
+local ShopView = require(script.Parent.ShopView)
+local Theme = require(script.Parent.Theme)
+local UIRouter = require(script.Parent.UIRouter)
+local Widgets = require(script.Parent.Widgets)
+
+local ScreenRoot = {}
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local screenGui = nil
+local isMobile = false
+local viewport = Vector2.new(1280, 720)
+
+local loadingLayer = nil
+local loadingHint = nil
+local loadingDots = nil
+
+local brandSubtitle = nil
+local moneyValue = nil
+local luckValue = nil
+local moneyChip = nil
+local luckChip = nil
+
+local rollPanel = nil
+local zoneSubtitle = nil
+local blatChanceLabel = nil
+local oddsOneInLabel = nil
+local oddsLuckLabel = nil
+local cooldownLabel = nil
+local cooldownFill = nil
+local rollButton = nil
+local rollPending = false
+local lastCooldownBucket = nil
+
+local questTracker = nil
+local trackerTitle = nil
+local trackerMeta = nil
+local trackerFill = nil
+
+local settingsPanel = nil
+local settingsEffectsButton = nil
+local settingsAutoSellButton = nil
+
+local tutorialLayer = nil
+local tutorialShown = false
+
+local modalLayer = nil
+local panelHost = nil
+
+local lastState = nil
+
+local function attemptRoll()
+    local state = lastState
+    if not state or rollPending then
+        return
+    end
+    if RollReveal.IsOpen() then
+        return
+    end
+
+    local remaining = math.max(0, (state.nextRollAt or 0) - workspace:GetServerTimeNow())
+    if remaining > 0.05 then
+        Notifications.Push({
+            kind = "warning",
+            title = "ГЕНЕРАТОР",
+            text = string.format("Ещё остывает: %.1f с.", remaining),
+        })
+        return
+    end
+
+    rollPending = true
+    Widgets.PlayUiSound(Config.Client.Sounds.roll, 0.35)
+    Net.Get("Roll"):FireServer()
+
+    task.delay(1, function()
+        rollPending = false
+    end)
+end
+
+local function hideSettings()
+    if settingsPanel then
+        settingsPanel.Visible = false
+    end
+end
+
+local function showSettings()
+    if not settingsPanel then
+        return
+    end
+    settingsPanel.Visible = not settingsPanel.Visible
+end
+
+local function refreshSettings(state)
+    if not state then
+        return
+    end
+
+    if settingsEffectsButton then
+        settingsEffectsButton.Text = "ЭФФЕКТЫ: " .. (state.settings.effects and "ВКЛ" or "ВЫКЛ")
+    end
+
+    if settingsAutoSellButton then
+        if not state.passes.autosell then
+            settingsAutoSellButton.Text = "АВТО-ПРОДАЖА: НУЖЕН ПАСС"
+            Widgets.SetButtonEnabled(settingsAutoSellButton, false)
+        else
+            settingsAutoSellButton.Text = "АВТО-ПРОДАЖА: " .. (state.settings.autoSell and "ВКЛ" or "ВЫКЛ")
+            Widgets.SetButtonEnabled(settingsAutoSellButton, true)
+        end
+    end
+end
+
+local function updateQuestTracker(state)
+    if not questTracker then
+        return
+    end
+
+    local quest = state.quest
+    trackerTitle.Text = quest.title or "Сюжет пройден"
+
+    if quest.index > quest.total then
+        trackerMeta.Text = "ВСЕ ЗАКАЗЫ ВЫПОЛНЕНЫ"
+        trackerFill.Size = UDim2.fromScale(1, 1)
+    else
+        trackerMeta.Text = string.upper(quest.npcName or "NPC") .. "  •  " .. quest.progress .. " / " .. quest.goal
+        trackerFill.Size = UDim2.fromScale(math.clamp(quest.progress / math.max(quest.goal, 1), 0, 1), 1)
+    end
+end
+
+local function updateBoostSubtitle(state)
+    if not zoneSubtitle then
+        return
+    end
+
+    local zoneName = state.zone and state.zone.name or "Гараж"
+    local boostText = ""
+
+    if state.boost and state.boost.active then
+        local elapsed = math.max(0, workspace:GetServerTimeNow() - (state.serverTime or 0))
+        local remaining = math.max(0, (state.boost.secondsLeft or 0) - elapsed)
+        if remaining > 0 then
+            boostText = "  •  МЕГА-УДАЧА " .. Util.FormatClock(remaining)
+        end
+    end
+
+    zoneSubtitle.Text = zoneName .. "  •  УДАЧА x" .. string.format("%.2f", state.luck or 1) .. boostText
+end
+
+local function applyState(state)
+    if not state then
+        return
+    end
+
+    lastState = state
+    lastCooldownBucket = nil
+
+    if loadingLayer then
+        loadingLayer.Visible = false
+    end
+
+    if moneyValue then
+        moneyValue.Text = Util.FormatNumber(state.money)
+    end
+    if luckValue then
+        luckValue.Text = string.format("x%.2f", state.luck or 1)
+    end
+    if brandSubtitle then
+        brandSubtitle.Text = string.upper(state.zone and state.zone.name or "ГАРАЖ") .. "  •  ЛИЦЕНЗИОННЫЙ RNG"
+    end
+
+    local blatOdds = state.odds and state.odds.blat
+    if blatChanceLabel and blatOdds then
+        blatChanceLabel.Text = "БЛАТ " .. Util.FormatPercent(blatOdds.chance)
+    end
+    if oddsOneInLabel and blatOdds then
+        oddsOneInLabel.Text = "1 К " .. tostring(blatOdds.oneIn)
+    end
+    if oddsLuckLabel then
+        oddsLuckLabel.Text = "УДАЧА x" .. string.format("%.2f", state.luck or 1)
+    end
+
+    updateBoostSubtitle(state)
+    updateQuestTracker(state)
+    refreshSettings(state)
+
+    if state.settings then
+        Effects.SetEnabled(state.settings.effects ~= false)
+    end
+
+    if not state.tutorialDone and not tutorialShown then
+        task.delay(0.7, function()
+            if tutorialLayer and not tutorialShown and lastState and not lastState.tutorialDone then
+                tutorialShown = true
+                tutorialLayer.Visible = true
+            end
+        end)
+    end
+end
+
+local function createHud()
+    local isShort = isMobile and viewport.X > viewport.Y
+    local brandWidth = isMobile and (isShort and 250 or viewport.X - 24) or 250
+
+    local brand = Theme.Create("Frame", {
+        Parent = screenGui,
+        Size = UDim2.fromOffset(brandWidth, 48),
+        Position = UDim2.fromOffset(isMobile and 12 or 18, isMobile and 10 or 14),
+        BackgroundTransparency = 1,
+        ZIndex = 5,
+    })
+
+    Widgets.Label(brand, {
+        Size = UDim2.new(1, 0, 0, isMobile and 24 or 28),
+        Text = string.upper(Config.Meta.GameName),
+        Font = Theme.Fonts.black,
+        TextSize = isMobile and 17 or 22,
+        Color = Theme.Colors.accent,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        zIndex = 6,
+    })
+
+    brandSubtitle = Widgets.Label(brand, {
+        Size = UDim2.new(1, 0, 0, 14),
+        Position = UDim2.fromOffset(0, isMobile and 26 or 30),
+        Text = "ЛИЦЕНЗИОННЫЙ RNG",
+        Font = Theme.Fonts.bold,
+        TextSize = 8,
+        Color = Theme.Colors.textMuted,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        zIndex = 6,
+    })
+
+    local chipsWidth
+    local chipsX
+    local chipsY
+    local chipWidth
+
+    if isMobile and isShort then
+        chipWidth = math.max(96, math.floor((viewport.X - 390) / 2))
+        chipsWidth = chipWidth * 2 + 8
+        chipsX = 270
+        chipsY = 10
+    elseif isMobile then
+        chipWidth = math.floor((viewport.X - 40) / 2)
+        chipsWidth = viewport.X - 24
+        chipsX = 12
+        chipsY = 56
+    else
+        chipWidth = 136
+        chipsWidth = 282
+        chipsX = 276
+        chipsY = 18
+    end
+
+    local chips = Theme.Create("Frame", {
+        Parent = screenGui,
+        Size = UDim2.fromOffset(chipsWidth, 46),
+        Position = UDim2.fromOffset(chipsX, chipsY),
+        BackgroundTransparency = 1,
+        ZIndex = 5,
+    })
+
+    local chipLayout = Instance.new("UIListLayout")
+    chipLayout.FillDirection = Enum.FillDirection.Horizontal
+    chipLayout.Padding = UDim.new(0, 8)
+    chipLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    chipLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+    chipLayout.Parent = chips
+
+    moneyChip, moneyValue = Widgets.Chip(chips, {
+        caption = "МОНЕТЫ",
+        value = "0",
+        width = chipWidth,
+        height = 46,
+        accent = Theme.Colors.accent,
+        valueColor = Theme.Colors.text,
+        fontSize = 14,
+    })
+
+    luckChip, luckValue = Widgets.Chip(chips, {
+        caption = "УДАЧА",
+        value = "x1.00",
+        width = chipWidth,
+        height = 46,
+        accent = Theme.Colors.green,
+        valueColor = Theme.Colors.green,
+        fontSize = 14,
+    })
+
+    if isMobile then
+        local navItems = {
+            { text = "ИНВЕНТАРЬ", short = "СКЛАД", action = function() UIRouter.Open("inventory") end },
+            { text = "МАГАЗИН", short = "МАГАЗИН", action = function() UIRouter.Open("shop") end },
+            { text = "ЗАКАЗЫ", short = "ЗАКАЗЫ", action = function() UIRouter.Open("quests") end },
+            { text = "ГАРАЖ", short = "ГАРАЖ", action = function() Net.Get("Teleport"):FireServer("garage") end },
+            { text = "НАСТРОЙКИ", short = "НАСТР.", action = showSettings, isSettings = true },
+        }
+
+        if isShort then
+            -- Ландшафт: вертикальное меню справа, чтобы не перекрывать
+            -- джойстик и кнопку прыжка Roblox.
+            local nav = Widgets.Panel(screenGui, {
+                properties = {
+                    Size = UDim2.fromOffset(92, 230),
+                    Position = UDim2.new(1, -12, 0, 64),
+                    AnchorPoint = Vector2.new(1, 0),
+                    ZIndex = 8,
+                },
+                corner = 12,
+                color = Theme.Colors.panel,
+                strokeColor = Theme.Colors.strokeSoft,
+            })
+
+            for index, item in ipairs(navItems) do
+                local navItem = item
+                Widgets.Button(nav, {
+                    text = navItem.short,
+                    size = UDim2.fromOffset(76, 38),
+                    position = UDim2.fromOffset(8, 8 + (index - 1) * 44),
+                    fontSize = 8,
+                    color = Theme.Colors.panelLight,
+                    textColor = Theme.Colors.text,
+                    corner = 8,
+                    zIndex = 9,
+                    onClick = function()
+                        if navItem.isSettings then
+                            showSettings()
+                        else
+                            hideSettings()
+                            navItem.action()
+                        end
+                    end,
+                })
+            end
+        else
+            -- Портрет/узкий экран: горизонтальное меню под чипами.
+            local nav = Widgets.Panel(screenGui, {
+                properties = {
+                    Size = UDim2.fromOffset(viewport.X - 24, 54),
+                    Position = UDim2.fromOffset(12, 108),
+                    ZIndex = 8,
+                },
+                corner = 12,
+                color = Theme.Colors.panel,
+                strokeColor = Theme.Colors.strokeSoft,
+            })
+
+            local navWidth = (viewport.X - 24 - 16 - 8 * 4) / 5
+            for index, item in ipairs(navItems) do
+                local navItem = item
+                Widgets.Button(nav, {
+                    text = navItem.text,
+                    size = UDim2.fromOffset(navWidth, 38),
+                    position = UDim2.fromOffset(8 + (index - 1) * (navWidth + 8), 8),
+                    fontSize = 8,
+                    color = Theme.Colors.panelLight,
+                    textColor = Theme.Colors.text,
+                    corner = 8,
+                    zIndex = 9,
+                    onClick = function()
+                        if navItem.isSettings then
+                            showSettings()
+                        else
+                            hideSettings()
+                            navItem.action()
+                        end
+                    end,
+                })
+            end
+        end
+    else
+        local nav = Theme.Create("Frame", {
+            Parent = screenGui,
+            Size = UDim2.fromOffset(386, 38),
+            Position = UDim2.new(1, -18, 0, 18),
+            AnchorPoint = Vector2.new(1, 0),
+            BackgroundTransparency = 1,
+            ZIndex = 5,
+        })
+
+        local navItems = {
+            { text = "ИНВЕНТАРЬ", action = function() UIRouter.Open("inventory") end },
+            { text = "МАГАЗИН", action = function() UIRouter.Open("shop") end },
+            { text = "ЗАКАЗЫ", action = function() UIRouter.Open("quests") end },
+            { text = "НАСТРОЙКИ", action = showSettings, isSettings = true },
+        }
+
+        for index, item in ipairs(navItems) do
+            local navItem = item
+            Widgets.Button(nav, {
+                text = navItem.text,
+                size = UDim2.fromOffset(92, 36),
+                position = UDim2.fromOffset((index - 1) * 98, 0),
+                fontSize = 10,
+                color = Theme.Colors.panelLight,
+                textColor = Theme.Colors.text,
+                corner = 9,
+                zIndex = 6,
+                onClick = function()
+                    if navItem.isSettings then
+                        showSettings()
+                    else
+                        hideSettings()
+                        navItem.action()
+                    end
+                end,
+            })
+        end
+    end
+end
+
+local function createRollPanel()
+    local isShort = isMobile and viewport.X > viewport.Y
+    local width
+    if isMobile then
+        width = isShort and math.min(viewport.X - 220, 620) or (viewport.X - 24)
+    else
+        width = math.clamp(viewport.X * 0.43, 380, 540)
+    end
+    local height = 450
+    local panelY
+    local scaleSpace
+
+    if not isMobile and viewport.Y < 650 then
+        panelY = 0.55
+        scaleSpace = viewport.Y - 140
+    elseif isShort then
+        panelY = 0.48
+        scaleSpace = viewport.Y - 140
+    else
+        panelY = viewport.Y < 760 and 0.58 or 0.54
+        scaleSpace = math.min(height, viewport.Y - 230)
+    end
+
+    rollPanel = Widgets.Panel(screenGui, {
+        properties = {
+            Size = UDim2.fromOffset(width, height),
+            Position = UDim2.fromScale(0.5, panelY),
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            ZIndex = 4,
+        },
+        corner = 18,
+        color = Theme.Colors.panel,
+        strokeColor = Theme.Colors.stroke,
+        gradient = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 27, 37)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 18, 26)),
+        }),
+        gradientRotation = 90,
+    })
+
+    local panelScale = Instance.new("UIScale")
+    panelScale.Scale = math.min(1, scaleSpace / height)
+    panelScale.Parent = rollPanel
+
+    Widgets.Label(rollPanel, {
+        Size = UDim2.new(1, -32, 0, 26),
+        Position = UDim2.fromOffset(16, 14),
+        Text = "ГЕНЕРАТОР НОМЕРОВ",
+        Font = Theme.Fonts.black,
+        TextSize = isMobile and 18 or 21,
+        Color = Theme.Colors.text,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 5,
+    })
+
+    zoneSubtitle = Widgets.Label(rollPanel, {
+        Size = UDim2.new(1, -32, 0, 16),
+        Position = UDim2.fromOffset(16, 42),
+        Text = "Ржавый гараж  •  УДАЧА x1.00",
+        Font = Theme.Fonts.bold,
+        TextSize = 9,
+        Color = Theme.Colors.textDim,
+        xAlign = Enum.TextXAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        zIndex = 5,
+    })
+
+    local stage = Widgets.Panel(rollPanel, {
+        properties = {
+            Size = UDim2.new(1, -32, 0, 188),
+            Position = UDim2.fromOffset(16, 66),
+            ZIndex = 5,
+        },
+        corner = 14,
+        color = Theme.Colors.bgDeep,
+        strokeColor = Theme.Colors.strokeSoft,
+    })
+
+    Widgets.Label(stage, {
+        Size = UDim2.new(1, -20, 0, 14),
+        Position = UDim2.fromOffset(10, 10),
+        Text = "ЦЕЛЬ КОЛЛЕКЦИИ",
+        Font = Theme.Fonts.black,
+        TextSize = 8,
+        Color = Theme.Colors.textMuted,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 6,
+    })
+
+    local showcasePlate = {
+        main = "А777АА",
+        region = "77",
+        rarity = "blat",
+    }
+
+    Widgets.Plate(stage, {
+        Size = UDim2.fromOffset(math.min(330, width - 52), 112),
+        Position = UDim2.new(0.5, 0, 0, 34),
+        AnchorPoint = Vector2.new(0.5, 0),
+        plate = showcasePlate,
+        maxTextSize = 48,
+        strokeThickness = 4,
+        corner = 9,
+        zIndex = 7,
+    })
+
+    Widgets.Label(stage, {
+        Size = UDim2.new(1, -20, 0, 16),
+        Position = UDim2.new(0, 10, 1, -20),
+        Text = "СПЕЦСЕРИЯ  •  САМАЯ ЖЕЛАННАЯ НАХОДКА СЕРВЕРА",
+        Font = Theme.Fonts.bold,
+        TextSize = 8,
+        Color = Theme.Colors.accent,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 6,
+    })
+
+    local oddsRow = Theme.Create("Frame", {
+        Parent = rollPanel,
+        Size = UDim2.new(1, -32, 0, 20),
+        Position = UDim2.fromOffset(16, 262),
+        BackgroundTransparency = 1,
+        ZIndex = 5,
+    })
+
+    blatChanceLabel = Widgets.Label(oddsRow, {
+        Size = UDim2.new(0.4, 0, 1, 0),
+        Text = "БЛАТ 0.26%",
+        Font = Theme.Fonts.bold,
+        TextSize = 10,
+        Color = Theme.Colors.accent,
+        zIndex = 6,
+    })
+
+    oddsOneInLabel = Widgets.Label(oddsRow, {
+        Size = UDim2.new(0.3, 0, 1, 0),
+        Position = UDim2.new(0.4, 0, 0, 0),
+        Text = "1 К 384",
+        Font = Theme.Fonts.bold,
+        TextSize = 10,
+        Color = Theme.Colors.textDim,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 6,
+    })
+
+    oddsLuckLabel = Widgets.Label(oddsRow, {
+        Size = UDim2.new(0.3, 0, 1, 0),
+        Position = UDim2.new(0.7, 0, 0, 0),
+        Text = "УДАЧА x1.00",
+        Font = Theme.Fonts.bold,
+        TextSize = 10,
+        Color = Theme.Colors.green,
+        xAlign = Enum.TextXAlignment.Right,
+        zIndex = 6,
+    })
+
+    cooldownLabel = Widgets.Label(rollPanel, {
+        Size = UDim2.new(1, -32, 0, 18),
+        Position = UDim2.fromOffset(16, 288),
+        Text = "ГОТОВ К ПРОКРУТКЕ",
+        Font = Theme.Fonts.black,
+        TextSize = 10,
+        Color = Theme.Colors.green,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 5,
+    })
+
+    rollButton = Widgets.Button(rollPanel, {
+        text = "СГЕНЕРИРОВАТЬ",
+        size = UDim2.new(1, -32, 0, 56),
+        position = UDim2.fromOffset(16, 312),
+        fontSize = 18,
+        color = Theme.Colors.accent,
+        textColor = Theme.Colors.black,
+        corner = 12,
+        zIndex = 6,
+        onClick = function()
+            attemptRoll()
+        end,
+    })
+
+    local track, fill = Widgets.ProgressBar(rollPanel, {
+        width = UDim2.new(1, -32, 0, 8),
+        position = UDim2.fromOffset(16, 380),
+        color = Theme.Colors.accent,
+        progress = 1,
+    })
+    cooldownFill = fill
+
+    Widgets.Label(rollPanel, {
+        Size = UDim2.new(1, -32, 0, 16),
+        Position = UDim2.fromOffset(16, 396),
+        Text = "ПРОБЕЛ — КРУТИТЬ  •  БЛАТНОЙ НОМЕР ВИДИТ ВЕСЬ СЕРВЕР",
+        Font = Theme.Fonts.bold,
+        TextSize = 8,
+        Color = Theme.Colors.textMuted,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 5,
+    })
+end
+
+local function createQuestTracker()
+    if isMobile then
+        return
+    end
+
+    questTracker = Widgets.Panel(screenGui, {
+        properties = {
+            Size = UDim2.fromOffset(310, 84),
+            Position = UDim2.new(0, 18, 1, -18),
+            AnchorPoint = Vector2.new(0, 1),
+            ZIndex = 4,
+        },
+        corner = 12,
+        color = Theme.Colors.panel,
+        strokeColor = Theme.Colors.strokeSoft,
+    })
+
+    Widgets.Label(questTracker, {
+        Size = UDim2.new(1, -24, 0, 14),
+        Position = UDim2.fromOffset(12, 10),
+        Text = "ТЕКУЩИЙ ЗАКАЗ",
+        Font = Theme.Fonts.black,
+        TextSize = 8,
+        Color = Theme.Colors.textMuted,
+        zIndex = 5,
+    })
+
+    trackerTitle = Widgets.Label(questTracker, {
+        Size = UDim2.new(1, -24, 0, 20),
+        Position = UDim2.fromOffset(12, 24),
+        Text = "—",
+        Font = Theme.Fonts.bold,
+        TextSize = 13,
+        Color = Theme.Colors.text,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        zIndex = 5,
+    })
+
+    trackerMeta = Widgets.Label(questTracker, {
+        Size = UDim2.new(1, -24, 0, 14),
+        Position = UDim2.fromOffset(12, 44),
+        Text = "—",
+        Font = Theme.Fonts.regular,
+        TextSize = 9,
+        Color = Theme.Colors.textDim,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        zIndex = 5,
+    })
+
+    local track, fill = Widgets.ProgressBar(questTracker, {
+        width = UDim2.new(1, -24, 0, 5),
+        position = UDim2.fromOffset(12, 66),
+        color = Theme.Colors.purple,
+        progress = 0,
+    })
+    trackerFill = fill
+
+    local hitbox = Theme.Create("TextButton", {
+        Parent = questTracker,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 6,
+    })
+
+    hitbox.MouseButton1Click:Connect(function()
+        hideSettings()
+        UIRouter.Open("quests")
+    end)
+end
+
+local function createModalLayer()
+    modalLayer = Theme.Create("Frame", {
+        Parent = screenGui,
+        Name = "ModalLayer",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Visible = false,
+        ZIndex = 30,
+    })
+
+    local backdrop = Theme.Create("TextButton", {
+        Parent = modalLayer,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+        BackgroundTransparency = 0.45,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 30,
+    })
+
+    panelHost = Theme.Create("Frame", {
+        Parent = modalLayer,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        ZIndex = 31,
+    })
+
+    UIRouter.Init(modalLayer, backdrop, panelHost)
+end
+
+local function createSettings()
+    local isShort = isMobile and viewport.X > viewport.Y
+    local width = isMobile and (isShort and math.min(viewport.X - 24, 480) or (viewport.X - 24)) or 300
+    local height = 344
+
+    local position
+    local anchorPoint
+    if isShort then
+        position = UDim2.fromScale(0.5, 0.5)
+        anchorPoint = Vector2.new(0.5, 0.5)
+    elseif isMobile then
+        position = UDim2.new(0.5, 0, 1, -84)
+        anchorPoint = Vector2.new(0.5, 1)
+    else
+        position = UDim2.new(1, -18, 0, 70)
+        anchorPoint = Vector2.new(1, 0)
+    end
+
+    settingsPanel = Widgets.Panel(screenGui, {
+        properties = {
+            Size = UDim2.fromOffset(width, height),
+            Position = position,
+            AnchorPoint = anchorPoint,
+            Visible = false,
+            ZIndex = 20,
+        },
+        corner = 14,
+        color = Theme.Colors.panel,
+        strokeColor = Theme.Colors.stroke,
+    })
+
+    if isShort then
+        local panelScale = Instance.new("UIScale")
+        panelScale.Scale = math.min(1, (viewport.Y - 24) / height)
+        panelScale.Parent = settingsPanel
+    end
+
+    Theme.Create("TextButton", {
+        Parent = settingsPanel,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 20,
+    })
+
+    Widgets.Label(settingsPanel, {
+        Size = UDim2.new(1, -70, 0, 24),
+        Position = UDim2.fromOffset(14, 12),
+        Text = "НАСТРОЙКИ",
+        Font = Theme.Fonts.black,
+        TextSize = 14,
+        Color = Theme.Colors.text,
+        zIndex = 21,
+    })
+
+    Widgets.Button(settingsPanel, {
+        text = "X",
+        size = UDim2.fromOffset(30, 30),
+        position = UDim2.new(1, -44, 0, 10),
+        fontSize = 12,
+        color = Theme.Colors.panelLight,
+        onClick = hideSettings,
+        zIndex = 21,
+    })
+
+    settingsEffectsButton = Widgets.Button(settingsPanel, {
+        text = "ЭФФЕКТЫ: ВКЛ",
+        size = UDim2.new(1, -28, 0, 38),
+        position = UDim2.fromOffset(14, 48),
+        fontSize = 11,
+        color = Theme.Colors.panelLight,
+        textColor = Theme.Colors.text,
+        zIndex = 21,
+        onClick = function()
+            local state = lastState
+            if state then
+                Net.Get("SetEffects"):FireServer(not state.settings.effects)
+            end
+        end,
+    })
+
+    settingsAutoSellButton = Widgets.Button(settingsPanel, {
+        text = "АВТО-ПРОДАЖА: ВЫКЛ",
+        size = UDim2.new(1, -28, 0, 38),
+        position = UDim2.fromOffset(14, 94),
+        fontSize = 10,
+        color = Theme.Colors.panelLight,
+        textColor = Theme.Colors.text,
+        zIndex = 21,
+        onClick = function()
+            local state = lastState
+            if state then
+                Net.Get("SetAutoSell"):FireServer(not state.settings.autoSell)
+            end
+        end,
+    })
+
+    Widgets.Button(settingsPanel, {
+        text = "МОЙ ГАРАЖ",
+        size = UDim2.new(0.5, -20, 0, 38),
+        position = UDim2.fromOffset(14, 142),
+        fontSize = 10,
+        color = Theme.Colors.blue,
+        textColor = Theme.Colors.black,
+        zIndex = 21,
+        onClick = function()
+            hideSettings()
+            Net.Get("Teleport"):FireServer("garage")
+        end,
+    })
+
+    Widgets.Button(settingsPanel, {
+        text = "В ЛОББИ",
+        size = UDim2.new(0.5, -20, 0, 38),
+        position = UDim2.new(0.5, 6, 0, 142),
+        fontSize = 10,
+        color = Theme.Colors.panelLight,
+        textColor = Theme.Colors.text,
+        zIndex = 21,
+        onClick = function()
+            hideSettings()
+            Net.Get("Teleport"):FireServer("lobby")
+        end,
+    })
+
+    Widgets.Button(settingsPanel, {
+        text = "КАК ИГРАТЬ",
+        size = UDim2.new(1, -28, 0, 38),
+        position = UDim2.fromOffset(14, 190),
+        fontSize = 10,
+        color = Theme.Colors.purple,
+        textColor = Theme.Colors.white,
+        zIndex = 21,
+        onClick = function()
+            hideSettings()
+            tutorialShown = true
+            tutorialLayer.Visible = true
+        end,
+    })
+
+    Widgets.Label(settingsPanel, {
+        Size = UDim2.new(1, -28, 0, 48),
+        Position = UDim2.fromOffset(14, 238),
+        Text = "Прогресс сохраняется автоматически. В Studio для сохранений включи API Services.",
+        Font = Theme.Fonts.regular,
+        TextSize = 9,
+        Color = Theme.Colors.textMuted,
+        wrapped = true,
+        zIndex = 21,
+    })
+
+    Widgets.Button(settingsPanel, {
+        text = "ЗАКРЫТЬ",
+        size = UDim2.new(1, -28, 0, 34),
+        position = UDim2.new(0, 14, 1, -44),
+        fontSize = 10,
+        color = Theme.Colors.panelLight,
+        textColor = Theme.Colors.text,
+        zIndex = 21,
+        onClick = hideSettings,
+    })
+end
+
+local function createTutorial()
+    tutorialLayer = Theme.Create("Frame", {
+        Parent = screenGui,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Visible = false,
+        ZIndex = 80,
+    })
+
+    Theme.Create("TextButton", {
+        Parent = tutorialLayer,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+        BackgroundTransparency = 0.35,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false,
+        Active = true,
+        ZIndex = 80,
+    })
+
+    local viewportNow = Theme.GetViewport()
+    local card = Widgets.Panel(tutorialLayer, {
+        properties = {
+            Size = UDim2.fromOffset(math.clamp(viewportNow.X - 32, 300, 560), math.clamp(viewportNow.Y - 120, 380, 470)),
+            Position = UDim2.fromScale(0.5, 0.5),
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            ZIndex = 81,
+        },
+        corner = 18,
+        color = Theme.Colors.panel,
+        strokeColor = Theme.Colors.accent,
+        strokeTransparency = 0.3,
+    })
+
+    Widgets.Label(card, {
+        Size = UDim2.new(1, -44, 0, 34),
+        Position = UDim2.fromOffset(22, 18),
+        Text = "КАК ИГРАТЬ",
+        Font = Theme.Fonts.black,
+        TextSize = 23,
+        Color = Theme.Colors.accent,
+        zIndex = 82,
+    })
+
+    Widgets.Label(card, {
+        Size = UDim2.new(1, -44, 0, 18),
+        Position = UDim2.fromOffset(22, 52),
+        Text = "Три шага до первого блатного номера",
+        Font = Theme.Fonts.regular,
+        TextSize = 10,
+        Color = Theme.Colors.textDim,
+        zIndex = 82,
+    })
+
+    for index, page in ipairs(Config.Tutorial) do
+        local y = 82 + (index - 1) * 78
+
+        local number = Widgets.Label(card, {
+            Size = UDim2.fromOffset(32, 32),
+            Position = UDim2.fromOffset(22, y),
+            Text = tostring(index),
+            Font = Theme.Fonts.black,
+            TextSize = 18,
+            Color = Theme.Colors.black,
+            xAlign = Enum.TextXAlignment.Center,
+            zIndex = 82,
+        })
+
+        local numberBg = Theme.Create("Frame", {
+            Parent = card,
+            Size = UDim2.fromOffset(32, 32),
+            Position = UDim2.fromOffset(22, y),
+            BackgroundColor3 = Theme.Colors.accent,
+            BorderSizePixel = 0,
+            ZIndex = 81,
+        })
+        Theme.Round(numberBg, 16)
+        number.ZIndex = 82
+
+        Widgets.Label(card, {
+            Size = UDim2.new(1, -84, 0, 22),
+            Position = UDim2.fromOffset(66, y - 2),
+            Text = page.title,
+            Font = Theme.Fonts.bold,
+            TextSize = 13,
+            Color = Theme.Colors.text,
+            zIndex = 82,
+        })
+
+        Widgets.Label(card, {
+            Size = UDim2.new(1, -84, 0, 46),
+            Position = UDim2.fromOffset(66, y + 20),
+            Text = page.text,
+            Font = Theme.Fonts.regular,
+            TextSize = 10,
+            Color = Theme.Colors.textDim,
+            wrapped = true,
+            yAlign = Enum.TextYAlignment.Top,
+            zIndex = 82,
+        })
+    end
+
+    Widgets.Button(card, {
+        text = "ПОГНАЛИ",
+        size = UDim2.new(1, -44, 0, 48),
+        position = UDim2.new(0, 22, 1, -64),
+        fontSize = 16,
+        color = Theme.Colors.accent,
+        textColor = Theme.Colors.black,
+        zIndex = 82,
+        onClick = function()
+            tutorialLayer.Visible = false
+            Net.Get("FinishTutorial"):FireServer()
+        end,
+    })
+end
+
+local function createLoading()
+    loadingLayer = Theme.Create("Frame", {
+        Parent = screenGui,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Theme.Colors.bgDeep,
+        BorderSizePixel = 0,
+        ZIndex = 90,
+    })
+
+    Theme.Create("TextButton", {
+        Parent = loadingLayer,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        Active = true,
+        ZIndex = 90,
+    })
+
+    Widgets.Label(loadingLayer, {
+        Size = UDim2.new(1, -40, 0, 40),
+        Position = UDim2.fromScale(0.5, 0.42),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Text = string.upper(Config.Meta.GameName),
+        Font = Theme.Fonts.black,
+        TextSize = 28,
+        Color = Theme.Colors.accent,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 91,
+    })
+
+    loadingDots = Widgets.Label(loadingLayer, {
+        Size = UDim2.new(1, -40, 0, 22),
+        Position = UDim2.fromScale(0.5, 0.5),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Text = "ЗАГРУЗКА ГАРАЖА",
+        Font = Theme.Fonts.bold,
+        TextSize = 11,
+        Color = Theme.Colors.textDim,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 91,
+    })
+
+    loadingHint = Widgets.Label(loadingLayer, {
+        Size = UDim2.new(1, -60, 0, 40),
+        Position = UDim2.fromScale(0.5, 0.58),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Text = "",
+        Font = Theme.Fonts.regular,
+        TextSize = 10,
+        Color = Theme.Colors.textMuted,
+        wrapped = true,
+        xAlign = Enum.TextXAlignment.Center,
+        zIndex = 91,
+    })
+
+    task.spawn(function()
+        local dots = 0
+        while loadingLayer and loadingLayer.Visible do
+            dots = (dots + 1) % 4
+            if loadingDots then
+                loadingDots.Text = "ЗАГРУЗКА ГАРАЖА" .. string.rep(".", dots)
+            end
+            task.wait(0.4)
+        end
+    end)
+
+    task.delay(12, function()
+        if loadingLayer and loadingLayer.Visible and loadingHint then
+            loadingHint.Text = "Долго? В Studio включи Game Settings → Security → Enable Studio Access to API Services, иначе сохранения работают в тестовом режиме."
+        end
+    end)
+end
+
+local function createBackground()
+    local background = Theme.Create("Frame", {
+        Parent = screenGui,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Theme.Colors.bg,
+        BorderSizePixel = 0,
+        ZIndex = 1,
+    })
+
+    Theme.Gradient(background, ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(17, 21, 30)),
+        ColorSequenceKeypoint.new(0.55, Color3.fromRGB(10, 12, 18)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(7, 8, 13)),
+    }), 90)
+
+    local topGlow = Theme.Create("Frame", {
+        Parent = background,
+        Size = UDim2.new(1, 0, 0, 260),
+        BackgroundColor3 = Color3.fromRGB(255, 196, 64),
+        BackgroundTransparency = 0.94,
+        BorderSizePixel = 0,
+        ZIndex = 1,
+    })
+    Theme.Gradient(topGlow, ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 196, 64)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 196, 64)),
+    }), 90)
+end
+
+local function bindInput()
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if gameProcessed then
+            return
+        end
+        if input.KeyCode ~= Enum.KeyCode.Space and input.KeyCode ~= Enum.KeyCode.Return then
+            return
+        end
+
+        if tutorialLayer and tutorialLayer.Visible then
+            return
+        end
+
+        if RollReveal.IsOpen() then
+            RollReveal.Close()
+            return
+        end
+
+        if UIRouter.IsOpen() then
+            UIRouter.Close()
+            return
+        end
+
+        if settingsPanel and settingsPanel.Visible then
+            hideSettings()
+            return
+        end
+
+        attemptRoll()
+    end)
+end
+
+local function startUpdateLoop()
+    RunService.Heartbeat:Connect(function()
+        local state = lastState
+        if not state then
+            return
+        end
+
+        local remaining = math.max(0, (state.nextRollAt or 0) - workspace:GetServerTimeNow())
+        local bucket
+        if remaining > 0.05 then
+            bucket = string.format("%.1f", remaining)
+        else
+            bucket = "ready"
+        end
+
+        if bucket ~= lastCooldownBucket then
+            lastCooldownBucket = bucket
+
+            if bucket == "ready" then
+                cooldownLabel.Text = "ГОТОВ К ПРОКРУТКЕ"
+                cooldownLabel.TextColor3 = Theme.Colors.green
+                cooldownFill.Size = UDim2.fromScale(1, 1)
+                cooldownFill.BackgroundColor3 = Theme.Colors.green
+                rollButton.Text = "СГЕНЕРИРОВАТЬ"
+                Widgets.SetButtonEnabled(rollButton, true)
+            else
+                cooldownLabel.Text = "ОСТЫВАЕТ " .. string.upper(bucket) .. " С"
+                cooldownLabel.TextColor3 = Theme.Colors.textDim
+                cooldownFill.Size = UDim2.fromScale(
+                    math.clamp(1 - remaining / math.max(state.cooldown or 3, 0.1), 0, 1),
+                    1
+                )
+                cooldownFill.BackgroundColor3 = Theme.Colors.accent
+                rollButton.Text = "ОСТЫВАЕТ..."
+                Widgets.SetButtonEnabled(rollButton, false)
+            end
+        end
+
+        if state.boost and state.boost.active then
+            local elapsed = math.max(0, workspace:GetServerTimeNow() - (state.serverTime or 0))
+            local boostRemaining = math.max(0, (state.boost.secondsLeft or 0) - elapsed)
+            if boostRemaining <= 0 then
+                state.boost.active = false
+                updateBoostSubtitle(state)
+            end
+        end
+    end)
+
+    task.spawn(function()
+        while true do
+            task.wait(0.5)
+            if lastState then
+                updateBoostSubtitle(lastState)
+            end
+        end
+    end)
+end
+
+function ScreenRoot.Init()
+    viewport = Theme.GetViewport()
+    isMobile = viewport.X < 1000
+
+    screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "PlateRNG_UI"
+    screenGui.ResetOnSpawn = false
+    screenGui.IgnoreGuiInset = false
+    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    screenGui.DisplayOrder = 10
+    local oldGui = playerGui:FindFirstChild("PlateRNG_UI")
+    if oldGui then
+        oldGui:Destroy()
+    end
+    screenGui.Parent = playerGui
+
+    createBackground()
+    createHud()
+    createRollPanel()
+    createQuestTracker()
+    createModalLayer()
+    createSettings()
+
+    Notifications.Init(screenGui, isMobile)
+    Effects.Init(screenGui)
+    RollReveal.Init(screenGui)
+
+    InventoryView.Init(panelHost)
+    ShopView.Init(panelHost)
+    QuestView.Init(panelHost, screenGui)
+
+    createTutorial()
+    createLoading()
+
+    GameState.Changed:Connect(applyState)
+    bindInput()
+    startUpdateLoop()
+
+    local current = GameState.Get()
+    if current then
+        applyState(current)
+    end
+end
+
+return ScreenRoot
+
+
+
+
+]]></ProtectedString>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>

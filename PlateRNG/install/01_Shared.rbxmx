@@ -1,0 +1,1542 @@
+<?xml version="1.0" encoding="utf-8"?>
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+  <External>null</External>
+  <External>nil</External>
+  <Item class="Folder" referent="RBX0000">
+    <Properties>
+      <string name="Name">Shared</string>
+    </Properties>
+    <Item class="ModuleScript" referent="RBX0001">
+      <Properties>
+        <string name="Name">Config</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    Config.luau
+    -----------------------------------------------------------------------
+    Единый источник правды для клиента и сервера.
+    Здесь живут: шансы, экономика, улучшения, квестовые зоны, ID монетизации,
+    настройки UI и звуков.
+
+    ВАЖНО:
+    * Все ID геймпассов и developer products по умолчанию = 0 (заглушки).
+      После создания товаров в Roblox замените нули на реальные ID.
+    * Веса редкостей в сумме дают ровно 10 000, то есть 100.00%.
+    * Никогда не доверяйте клиенту: шансы и цены считаются только на сервере,
+      но этот модуль безопасно шарится с клиентом для отображения.
+--]]
+
+local Config = {}
+
+Config.Meta = {
+    GameName = "БЛАТНЫЕ НОМЕРА",
+    Version = "1.0.0",
+
+    -- DataStore
+    DataStoreName = "PlateRNG_Profiles",
+    DataStoreScope = "v1",
+    AutoSaveInterval = 90,          -- секунд между автосейвами
+    SaveAttempts = 4,               -- попыток записи при ошибке
+    SaveRetryDelay = 1.5,           -- базовая пауза между попытками (умножается на номер попытки)
+    AllowMockDataStoreInStudio = true, -- в Studio без API Access играем без сохранений, а не падаем
+
+    -- Защита от абсурдных значений в сохранении
+    MaxInventoryHardCap = 200,
+}
+
+Config.Player = {
+    StartingMoney = 250,
+    MaxMoney = 1e15,
+    StartingZone = 1,
+}
+
+Config.Rolling = {
+    BaseCooldown = 3.0,             -- секунд на старте
+    CooldownPerSpeedLevel = 0.25,
+    MinCooldown = 1.0,
+
+    BaseSlots = 20,
+    SlotsPerSlotLevel = 5,
+}
+
+Config.Luck = {
+    Base = 1.0,
+    PerLuckLevel = 0.18,
+    MaxLevel = 20,
+
+    -- Геймпасс «Удача x2»: множитель к итоговой удаче
+    GamepassMultiplier = 2.0,
+
+    -- Developer Product «Зелье мега-удачи»
+    MegaPotion = {
+        DurationSeconds = 15 * 60,
+        LuckBonus = 2.0,            -- прибавляется к удаче на время действия
+        -- 1.0 = только удача. Можно поднять на ивент, но следите за шансом блатных.
+        BlatWeightMultiplier = 1.0,
+        MaxStackSeconds = 2 * 60 * 60,
+    },
+}
+
+--[[
+    РЕДКОСТИ.
+    weight — «сырой» вес, сумма всех весов = 10 000.
+    luckFactor — насколько сильно удача разгоняет именно этот тир:
+        effectiveWeight = weight * (1 + (luck - 1) * luckFactor)
+    У обычных luckFactor = 0: их вес не растёт, поэтому доля редких растёт.
+    sellPrice — базовая цена продажи NPC (до множителей зоны и VIP).
+--]]
+Config.RarityOrder = { "common", "neat", "digits", "letters", "blat" }
+
+Config.Rarities = {
+    common = {
+        id = "common",
+        index = 1,
+        name = "Обычный",
+        short = "ОБЫЧНЫЙ",
+        tag = "СЕРИЯ",
+        description = "Обычный номер из потока регистрации. Основа коллекции и доход на старте.",
+        weight = 7992,
+        color = Color3.fromRGB(166, 181, 201),
+        accent = Color3.fromRGB(224, 232, 242),
+        sellPrice = 30,
+        luckFactor = 0,
+        announce = false,
+    },
+    neat = {
+        id = "neat",
+        index = 2,
+        name = "Зеркальный",
+        short = "ЗЕРКАЛЬНЫЙ",
+        tag = "ЗЕРКАЛО",
+        description = "Ровные и зеркальные комбинации: 100, 505, 717.",
+        weight = 1598,
+        color = Color3.fromRGB(86, 204, 242),
+        accent = Color3.fromRGB(180, 240, 255),
+        sellPrice = 150,
+        luckFactor = 0.60,
+        announce = false,
+    },
+    digits = {
+        id = "digits",
+        index = 3,
+        name = "Одинаковые цифры",
+        short = "ТРИПЛ",
+        tag = "ТРИПЛ",
+        description = "Три одинаковые цифры: 111, 555, 888.",
+        weight = 320,
+        color = Color3.fromRGB(168, 108, 255),
+        accent = Color3.fromRGB(220, 190, 255),
+        sellPrice = 1200,
+        luckFactor = 0.90,
+        announce = false,
+    },
+    letters = {
+        id = "letters",
+        index = 4,
+        name = "Одинаковые буквы",
+        short = "БУКВЕННЫЙ",
+        tag = "БУКВЫ",
+        description = "Одинаковые буквы: А123АА, В456ВВ.",
+        weight = 64,
+        color = Color3.fromRGB(255, 88, 176),
+        accent = Color3.fromRGB(255, 190, 225),
+        sellPrice = 6000,
+        luckFactor = 1.25,
+        announce = false,
+    },
+    blat = {
+        id = "blat",
+        index = 5,
+        name = "Блатной",
+        short = "БЛАТНОЙ",
+        tag = "СПЕЦСЕРИЯ",
+        description = "Спецсерии, которые знает вся трасса: А777АА 77, Е001КХ 99.",
+        weight = 26,
+        color = Color3.fromRGB(255, 196, 64),
+        accent = Color3.fromRGB(255, 235, 160),
+        sellPrice = 200000,
+        luckFactor = 1.60,
+        announce = true,
+    },
+}
+
+Config.TotalWeight = 10000
+
+Config.Economy = {
+    VIPMoneyMultiplier = 2.0,
+    -- «Мусор» для авто-продажи и кнопки «Продать всё лишнее»
+    JunkRarities = {
+        common = true,
+        neat = true,
+    },
+}
+
+--[[
+    ЗОНЫ / ЛОКАЦИИ.
+    Индекс зоны = 1 + количество сданных квестов (но не больше #Zones).
+    Бонусы применяются автоматически ко всем прокруткам и продажам.
+]]
+Config.Zones = {
+    {
+        index = 1,
+        name = "Ржавый гараж",
+        tagline = "Тут всё и начинается",
+        luckBonus = 0.00,
+        moneyBonus = 0.00,
+    },
+    {
+        index = 2,
+        name = "Гараж 2.0",
+        tagline = "Свет, верстак и запах победы",
+        luckBonus = 0.05,
+        moneyBonus = 0.05,
+    },
+    {
+        index = 3,
+        name = "Автомойка «Блеск»",
+        tagline = "Чистые номера, грязные схемы",
+        luckBonus = 0.10,
+        moneyBonus = 0.10,
+    },
+    {
+        index = 4,
+        name = "МРЭО №77",
+        tagline = "Очередь идёт, номера решаются",
+        luckBonus = 0.15,
+        moneyBonus = 0.15,
+    },
+    {
+        index = 5,
+        name = "Автосалон «Люкс»",
+        tagline = "Клиенты с деньгами и без совести",
+        luckBonus = 0.20,
+        moneyBonus = 0.25,
+    },
+    {
+        index = 6,
+        name = "Тюнинг-ателье «Барс»",
+        tagline = "Здесь номера ставят на поток",
+        luckBonus = 0.30,
+        moneyBonus = 0.40,
+    },
+    {
+        index = 7,
+        name = "Элитный автосалон «АВРОРА»",
+        tagline = "Легенды парковки",
+        luckBonus = 0.50,
+        moneyBonus = 0.75,
+    },
+}
+
+--[[
+    УЛУЧШЕНИЯ.
+    Стоимость уровня: baseCost * costGrowth ^ level, округление до 5.
+    Value(level) — что даёт уровень (для UI и серверных расчётов).
+--]]
+Config.UpgradeOrder = { "speed", "luck", "slots" }
+
+Config.Upgrades = {
+    speed = {
+        id = "speed",
+        name = "Скорость прокрутки",
+        icon = ">>",
+        description = "Сокращает паузу между прокрутками генератора.",
+        maxLevel = 8,
+        baseCost = 1500,
+        costGrowth = 1.8,
+        Value = function(level)
+            return math.max(
+                Config.Rolling.MinCooldown,
+                Config.Rolling.BaseCooldown - level * Config.Rolling.CooldownPerSpeedLevel
+            )
+        end,
+        FormatValue = function(value)
+            return string.format("%.2f с", value)
+        end,
+    },
+    luck = {
+        id = "luck",
+        name = "Удача",
+        icon = "x2",
+        description = "Повышает шанс на редкие и блатные номера.",
+        maxLevel = Config.Luck.MaxLevel,
+        baseCost = 4000,
+        costGrowth = 1.5,
+        Value = function(level)
+            return Config.Luck.Base + level * Config.Luck.PerLuckLevel
+        end,
+        FormatValue = function(value)
+            return string.format("x%.2f", value)
+        end,
+    },
+    slots = {
+        id = "slots",
+        name = "Слоты инвентаря",
+        icon = "+",
+        description = "Добавляет место под новые номера в коллекции.",
+        maxLevel = 12,
+        baseCost = 2000,
+        costGrowth = 1.7,
+        Value = function(level)
+            return Config.Rolling.BaseSlots + level * Config.Rolling.SlotsPerSlotLevel
+        end,
+        FormatValue = function(value)
+            return string.format("%d шт.", value)
+        end,
+    },
+}
+
+function Config.GetUpgradeCost(upgradeId, level)
+    local upgrade = Config.Upgrades[upgradeId]
+    if not upgrade then
+        return nil
+    end
+    if level >= upgrade.maxLevel then
+        return nil
+    end
+    local raw = upgrade.baseCost * (upgrade.costGrowth ^ level)
+    return math.floor(raw / 5 + 0.5) * 5
+end
+
+function Config.GetUpgradeValue(upgradeId, level)
+    local upgrade = Config.Upgrades[upgradeId]
+    if not upgrade then
+        return level
+    end
+    return upgrade.Value(level)
+end
+
+--[[
+    МОНЕТИЗАЦИЯ.
+    Создайте Game Passes в Studio → Game Settings → Monetization.
+    Вставьте их ID вместо 0. Цены в Robux указаны для витрины UI и
+    должны совпадать с ценами, выставленными в Roblox.
+--]]
+Config.GamepassOrder = { "vip", "luck", "fast", "autosell" }
+
+Config.Gamepasses = {
+    vip = {
+        id = 0, -- ЗАМЕНИТЬ
+        name = "VIP",
+        badge = "VIP",
+        robux = 399,
+        description = "x2 деньги с продаж и золотой VIP-бейдж над головой.",
+        color = Color3.fromRGB(255, 196, 64),
+    },
+    luck = {
+        id = 0, -- ЗАМЕНИТЬ
+        name = "Удача x2",
+        badge = "x2",
+        robux = 499,
+        description = "Постоянный множитель удачи x2. Редкие номера выпадают заметно чаще.",
+        color = Color3.fromRGB(86, 220, 140),
+    },
+    fast = {
+        id = 0, -- ЗАМЕНИТЬ
+        name = "Быстрая крутка",
+        badge = ">>",
+        robux = 249,
+        description = "Убирает задержку анимации: результат появляется мгновенно.",
+        color = Color3.fromRGB(86, 204, 242),
+    },
+    autosell = {
+        id = 0, -- ЗАМЕНИТЬ
+        name = "Авто-продажа",
+        badge = "$",
+        robux = 349,
+        description = "Автоматически продаёт обычные и зеркальные номера сразу после прокрутки.",
+        color = Color3.fromRGB(168, 108, 255),
+    },
+}
+
+Config.ProductOrder = { "mega_luck", "cash_small", "cash_medium", "cash_large" }
+
+Config.Products = {
+    mega_luck = {
+        id = 0, -- ЗАМЕНИТЬ
+        name = "Зелье мега-удачи",
+        robux = 199,
+        kind = "boost",
+        description = "15 минут: +2 к удаче. Блатные номера выпадают заметно чаще.",
+        duration = Config.Luck.MegaPotion.DurationSeconds,
+    },
+    cash_small = {
+        id = 0, -- ЗАМЕНИТЬ
+        name = "Пачка налички",
+        robux = 49,
+        kind = "cash",
+        amount = 5000,
+        description = "5 000 монет на прокачку.",
+    },
+    cash_medium = {
+        id = 0, -- ЗАМЕНИТЬ
+        name = "Чемодан налички",
+        robux = 199,
+        kind = "cash",
+        amount = 50000,
+        description = "50 000 монет. Хватит на пару уровней удачи.",
+    },
+    cash_large = {
+        id = 0, -- ЗАМЕНИТЬ
+        name = "Инкассаторский мешок",
+        robux = 399,
+        kind = "cash",
+        amount = 500000,
+        description = "500 000 монет. Серьёзная заявка на элитный салон.",
+    },
+}
+
+--[[
+    ГАРАЖИ.
+    PlotService клонирует ReplicatedStorage/Assets/GarageTemplate для каждого
+    игрока и расставляет их сеткой. Если шаблона нет — фича мягко отключается,
+    а номер можно повесить только над головой.
+--]]
+Config.Plots = {
+    Enabled = true,
+    Origin = Vector3.new(-140, 0, 150),
+    Columns = 8,
+    Spacing = Vector3.new(40, 0, 40),
+    MaxSlots = 64,
+    TemplateName = "GarageTemplate",
+}
+
+Config.Client = {
+    -- Анимация выпадения
+    RevealSpinSteps = 14,
+    RevealSpinInterval = 0.045,
+    RevealDuration = 0.9,
+    RevealDurationFast = 0.15,
+
+    -- Через сколько секунд экран закрывается сам (для блатных — только вручную)
+    AutoCloseDelay = {
+        common = 2.4,
+        neat = 2.8,
+        digits = 3.2,
+        letters = 3.6,
+    },
+
+    MaxToasts = 4,
+    AnnounceDuration = 7,
+    ToastDuration = 3.5,
+
+    -- Тряска камеры по редкости (0 = выключено)
+    Shake = {
+        common = 0.0,
+        neat = 0.0,
+        digits = 0.35,
+        letters = 0.7,
+        blat = 1.4,
+    },
+
+    -- Звуки: вставьте реальные ID из Creator Store.
+    -- 0 = звук отключается, игра продолжает работать.
+    Sounds = {
+        click = 0,
+        roll = 0,
+        buy = 0,
+        error = 0,
+        equip = 0,
+        quest = 0,
+        announce = 0,
+        reveal = {
+            common = 0,
+            neat = 0,
+            digits = 0,
+            letters = 0,
+            blat = 0,
+        },
+    },
+}
+
+Config.Tutorial = {
+    {
+        title = "Крути генератор",
+        text = "Нажимай «Сгенерировать» и выбивай номера. Чем реже комбинация — тем больше она стоит и тем круче смотрится в коллекции.",
+    },
+    {
+        title = "Продавай и качайся",
+        text = "Продавай мусор скупщику, вкладывай деньги в удачу, скорость прокрутки и слоты инвентаря. Удача напрямую повышает шанс на блатные номера.",
+    },
+    {
+        title = "Сюжет и понты",
+        text = "Бери заказы у NPC, открывай новые локации и вешай лучший номер над головой или на стену в гараже. Блатные номера видит весь сервер.",
+    },
+}
+
+Config.Features = {
+    GlobalAnnounces = true,
+    GaragePlots = true,
+    ChatSystemMessages = true,
+}
+
+return Config
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0002">
+      <Properties>
+        <string name="Name">Util</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    Util.luau
+    Общие утилиты: форматирование чисел, времени, взвешенный рандом,
+    безопасное копирование и генерация ID.
+--]]
+
+local Util = {}
+
+local HttpService = nil
+do
+    local ok, service = pcall(function()
+        return game:GetService("HttpService")
+    end)
+    if ok then
+        HttpService = service
+    end
+end
+
+local NUMBER_SUFFIXES = {
+    { value = 1e12, suffix = "T" },
+    { value = 1e9, suffix = "B" },
+    { value = 1e6, suffix = "M" },
+    { value = 1e3, suffix = "K" },
+}
+
+function Util.ClampInt(value, minValue, maxValue, fallback)
+    local number = tonumber(value)
+    if not number or number ~= number then
+        return fallback or minValue
+    end
+    number = math.floor(number)
+    if number < minValue then
+        return minValue
+    end
+    if number > maxValue then
+        return maxValue
+    end
+    return number
+end
+
+function Util.FormatNumber(value)
+    local number = tonumber(value) or 0
+    if number < 0 then
+        return "-" .. Util.FormatNumber(-number)
+    end
+
+    for _, entry in ipairs(NUMBER_SUFFIXES) do
+        if number >= entry.value then
+            local scaled = number / entry.value
+            local text
+            if scaled >= 100 then
+                text = string.format("%d", math.floor(scaled))
+            else
+                text = string.format("%.1f", scaled)
+                text = string.gsub(text, "%.0$", "")
+            end
+            return text .. entry.suffix
+        end
+    end
+
+    return tostring(math.floor(number))
+end
+
+function Util.FormatFull(value)
+    local number = math.floor(tonumber(value) or 0)
+    local text = tostring(number)
+    local negative = false
+    if string.sub(text, 1, 1) == "-" then
+        negative = true
+        text = string.sub(text, 2)
+    end
+
+    local parts = {}
+    local length = #text
+    local firstGroup = length % 3
+    if firstGroup == 0 then
+        firstGroup = 3
+    end
+
+    table.insert(parts, string.sub(text, 1, firstGroup))
+    local index = firstGroup + 1
+    while index <= length do
+        table.insert(parts, string.sub(text, index, index + 2))
+        index = index + 3
+    end
+
+    local result = table.concat(parts, " ")
+    if negative then
+        return "-" .. result
+    end
+    return result
+end
+
+function Util.FormatPercent(chance)
+    local number = tonumber(chance) or 0
+    if number >= 0.01 then
+        return string.format("%.2f%%", number)
+    end
+    return string.format("%.3f%%", number)
+end
+
+function Util.OneInFromPercent(chance)
+    local number = tonumber(chance) or 0
+    if number <= 0 then
+        return 0
+    end
+    return math.max(1, math.floor(100 / number))
+end
+
+function Util.FormatClock(seconds)
+    local total = math.max(0, math.floor(tonumber(seconds) or 0))
+    local hours = math.floor(total / 3600)
+    local minutes = math.floor((total % 3600) / 60)
+    local secs = total % 60
+    if hours > 0 then
+        return string.format("%d:%02d:%02d", hours, minutes, secs)
+    end
+    return string.format("%02d:%02d", minutes, secs)
+end
+
+function Util.FormatDuration(seconds)
+    local total = math.max(0, math.floor(tonumber(seconds) or 0))
+    local hours = math.floor(total / 3600)
+    local minutes = math.floor((total % 3600) / 60)
+    if hours > 0 then
+        if minutes > 0 then
+            return string.format("%d ч %d мин", hours, minutes)
+        end
+        return string.format("%d ч", hours)
+    end
+    if minutes > 0 then
+        return string.format("%d мин", minutes)
+    end
+    return string.format("%d сек", total)
+end
+
+function Util.Round(value, step)
+    local number = tonumber(value) or 0
+    local increment = tonumber(step) or 1
+    return math.floor(number / increment + 0.5) * increment
+end
+
+function Util.DeepCopy(value)
+    if type(value) ~= "table" then
+        return value
+    end
+    local copy = {}
+    for key, child in pairs(value) do
+        copy[key] = Util.DeepCopy(child)
+    end
+    return copy
+end
+
+function Util.Shuffle(list)
+    for index = #list, 2, -1 do
+        local swapIndex = math.random(1, index)
+        list[index], list[swapIndex] = list[swapIndex], list[index]
+    end
+    return list
+end
+
+function Util.GenerateId(prefix)
+    local identifier
+    if HttpService then
+        local ok, guid = pcall(function()
+            return HttpService:GenerateGUID(false)
+        end)
+        if ok and type(guid) == "string" then
+            identifier = string.gsub(guid, "%-", "")
+        end
+    end
+
+    if not identifier then
+        identifier = string.format("%d%d%d", os.time(), math.random(100000, 999999), math.random(100000, 999999))
+    end
+
+    if prefix and prefix ~= "" then
+        return prefix .. "_" .. identifier
+    end
+    return identifier
+end
+
+-- Возвращает id с наибольшим весом по «рулетке».
+-- weights: { id = number }, order: { "id1", "id2", ... }
+function Util.WeightedPick(weights, order)
+    local total = 0
+    for _, id in ipairs(order) do
+        local weight = weights[id] or 0
+        if weight > 0 then
+            total = total + weight
+        end
+    end
+
+    if total <= 0 then
+        return order[1]
+    end
+
+    local roll = math.random() * total
+    local accumulated = 0
+    for _, id in ipairs(order) do
+        local weight = weights[id] or 0
+        if weight > 0 then
+            accumulated = accumulated + weight
+            if roll <= accumulated then
+                return id
+            end
+        end
+    end
+
+    return order[#order]
+end
+
+-- Список вида { { weight = 10, ... }, { weight = 5, ... } }
+function Util.WeightedPickList(list)
+    local total = 0
+    for _, entry in ipairs(list) do
+        total = total + (entry.weight or 0)
+    end
+
+    if total <= 0 then
+        return list[1]
+    end
+
+    local roll = math.random() * total
+    local accumulated = 0
+    for _, entry in ipairs(list) do
+        accumulated = accumulated + (entry.weight or 0)
+        if roll <= accumulated then
+            return entry
+        end
+    end
+
+    return list[#list]
+end
+
+function Util.SafeTostring(value)
+    local ok, result = pcall(function()
+        return tostring(value)
+    end)
+    if ok then
+        return result
+    end
+    return "?"
+end
+
+return Util
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0003">
+      <Properties>
+        <string name="Name">Signal</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    Signal.luau
+    Минимальная реализация сигналов для клиентского стора и UI.
+    Без сторонних зависимостей, безопасно отключается.
+--]]
+
+local Signal = {}
+Signal.__index = Signal
+
+function Signal.new()
+    local self = setmetatable({
+        _handlers = {},
+    }, Signal)
+    return self
+end
+
+function Signal:Connect(handler)
+    assert(type(handler) == "function", "Signal:Connect ожидает функцию")
+
+    local connection = {
+        _signal = self,
+        _handler = handler,
+        Connected = true,
+    }
+
+    function connection:Disconnect()
+        if not self.Connected then
+            return
+        end
+        self.Connected = false
+        local handlers = self._signal._handlers
+        for index, current in ipairs(handlers) do
+            if current == self then
+                table.remove(handlers, index)
+                break
+            end
+        end
+    end
+
+    table.insert(self._handlers, connection)
+    return connection
+end
+
+function Signal:Fire(...)
+    local snapshot = table.clone(self._handlers)
+    for _, connection in ipairs(snapshot) do
+        if connection.Connected then
+            local ok, errorMessage = pcall(connection._handler, ...)
+            if not ok then
+                warn("[Signal] обработчик упал: " .. tostring(errorMessage))
+            end
+        end
+    end
+end
+
+function Signal:DisconnectAll()
+    for _, connection in ipairs(self._handlers) do
+        connection.Connected = false
+    end
+    table.clear(self._handlers)
+end
+
+return Signal
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0004">
+      <Properties>
+        <string name="Name">Net</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    Net.luau
+    -----------------------------------------------------------------------
+    Единый контракт удалённых событий. Сервер вызывает Net.InitServer()
+    один раз при старте (создаёт папку ReplicatedStorage/RNG_Remotes),
+    клиент использует Net.Get("...") и ждёт появления события.
+
+    КЛИЕНТ -> СЕРВЕР
+      RemoteFunction GetState()                 -> snapshot
+      RemoteEvent    Roll()
+      RemoteEvent    Sell(plateId)
+      RemoteEvent    SellAll()
+      RemoteEvent    Equip(plateId, slot)       slot = "head" | "wall"
+      RemoteEvent    Unequip(slot)
+      RemoteEvent    BuyUpgrade(upgradeId)
+      RemoteEvent    SetAutoSell(enabled)
+      RemoteEvent    SetEffects(enabled)
+      RemoteEvent    AcceptQuest()
+      RemoteEvent    ClaimQuest()
+      RemoteEvent    PromptGamepass(passKey)
+      RemoteEvent    PromptProduct(productKey)
+      RemoteEvent    Teleport(destination)      "garage" | "lobby"
+      RemoteEvent    FinishTutorial()
+
+    СЕРВЕР -> КЛИЕНТ
+      RemoteEvent    State(snapshot)
+      RemoteEvent    RollResult(payload)
+      RemoteEvent    Notify(payload)
+      RemoteEvent    Announce(payload)
+      RemoteEvent    Dialogue(payload)
+--]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Net = {}
+
+Net.FolderName = "RNG_Remotes"
+
+Net.Classes = {
+    -- client -> server
+    GetState = "RemoteFunction",
+    Roll = "RemoteEvent",
+    Sell = "RemoteEvent",
+    SellAll = "RemoteEvent",
+    Equip = "RemoteEvent",
+    Unequip = "RemoteEvent",
+    BuyUpgrade = "RemoteEvent",
+    SetAutoSell = "RemoteEvent",
+    SetEffects = "RemoteEvent",
+    AcceptQuest = "RemoteEvent",
+    ClaimQuest = "RemoteEvent",
+    PromptGamepass = "RemoteEvent",
+    PromptProduct = "RemoteEvent",
+    Teleport = "RemoteEvent",
+    FinishTutorial = "RemoteEvent",
+
+    -- server -> client
+    State = "RemoteEvent",
+    RollResult = "RemoteEvent",
+    Notify = "RemoteEvent",
+    Announce = "RemoteEvent",
+    Dialogue = "RemoteEvent",
+}
+
+local clientCache = {}
+
+function Net.InitServer()
+    local folder = ReplicatedStorage:FindFirstChild(Net.FolderName)
+    if not folder then
+        folder = Instance.new("Folder")
+        folder.Name = Net.FolderName
+    end
+
+    for name, className in pairs(Net.Classes) do
+        if not folder:FindFirstChild(name) then
+            local remote = Instance.new(className)
+            remote.Name = name
+            remote.Parent = folder
+        end
+    end
+
+    folder.Parent = ReplicatedStorage
+    return folder
+end
+
+function Net.Get(name)
+    assert(Net.Classes[name] ~= nil, "Net: неизвестный remote " .. tostring(name))
+
+    if clientCache[name] then
+        return clientCache[name]
+    end
+
+    local folder = ReplicatedStorage:WaitForChild(Net.FolderName, 30)
+    assert(folder, "Net: папка " .. Net.FolderName .. " не появилась за 30 секунд")
+
+    local remote = folder:WaitForChild(name, 15)
+    assert(remote, "Net: remote " .. name .. " не появился")
+
+    clientCache[name] = remote
+    return remote
+end
+
+return Net
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0005">
+      <Properties>
+        <string name="Name">Odds</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    Odds.luau
+    -----------------------------------------------------------------------
+    Математика шансов. Используется и сервером (что реально выпало),
+    и клиентом (что показать в витрине шансов).
+
+    Базовые веса (сумма 10 000):
+        common  7992  = 79.92%
+        neat    1598  = 15.98%
+        digits   320  =  3.20%
+        letters   64  =  0.64%
+        blat      26  =  0.26%   (1 к 384)
+
+    Удача:
+        effectiveWeight = baseWeight * (1 + (luck - 1) * luckFactor)
+    Для common luckFactor = 0, поэтому его сырой вес не растёт,
+    а доли редких тиров увеличиваются после нормализации.
+
+    Геймпасс «Удача x2» дополнительно умножает вес всех редких тиров на 2.
+    Зелье мега-удачи добавляет +2 к удаче; отдельный множитель веса блатных
+    вынесен в Config.Luck.MegaPotion.BlatWeightMultiplier (по умолчанию 1.0).
+--]]
+
+local Config = require(script.Parent.Config)
+
+local Odds = {}
+
+function Odds.ComputeWeights(luck, hasLuckPass, blatWeightMultiplier)
+    local effectiveLuck = tonumber(luck) or Config.Luck.Base
+    if effectiveLuck < 1 then
+        effectiveLuck = 1
+    end
+
+    local blatMultiplier = tonumber(blatWeightMultiplier) or 1
+    if blatMultiplier < 1 then
+        blatMultiplier = 1
+    end
+
+    local weights = {}
+    local total = 0
+
+    for _, rarityId in ipairs(Config.RarityOrder) do
+        local rarity = Config.Rarities[rarityId]
+        local weight = rarity.weight
+
+        if rarity.luckFactor > 0 then
+            weight = weight * (1 + (effectiveLuck - 1) * rarity.luckFactor)
+            if hasLuckPass then
+                weight = weight * Config.Luck.GamepassMultiplier
+            end
+            if rarityId == "blat" then
+                weight = weight * blatMultiplier
+            end
+        end
+
+        weights[rarityId] = weight
+        total = total + weight
+    end
+
+    local chances = {}
+    for rarityId, weight in pairs(weights) do
+        chances[rarityId] = (weight / total) * 100
+    end
+
+    return {
+        weights = weights,
+        total = total,
+        chances = chances,
+        luck = effectiveLuck,
+    }
+end
+
+function Odds.GetChance(tableOfWeights, rarityId)
+    if not tableOfWeights or not tableOfWeights.chances then
+        return 0
+    end
+    return tableOfWeights.chances[rarityId] or 0
+end
+
+function Odds.GetOneIn(tableOfWeights, rarityId)
+    local chance = Odds.GetChance(tableOfWeights, rarityId)
+    if chance <= 0 then
+        return 0
+    end
+    return math.max(1, math.floor(100 / chance))
+end
+
+-- Удобный снимок для UI: { [rarityId] = { chance = 0.26, oneIn = 384 } }
+function Odds.GetSnapshot(luck, hasLuckPass, blatWeightMultiplier)
+    local result = Odds.ComputeWeights(luck, hasLuckPass, blatWeightMultiplier)
+    local snapshot = {}
+
+    for _, rarityId in ipairs(Config.RarityOrder) do
+        local chance = result.chances[rarityId] or 0
+        snapshot[rarityId] = {
+            chance = chance,
+            oneIn = math.max(1, math.floor(100 / math.max(chance, 0.000001))),
+            weight = result.weights[rarityId] or 0,
+        }
+    end
+
+    return snapshot
+end
+
+return Odds
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0006">
+      <Properties>
+        <string name="Name">PlateGenerator</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    PlateGenerator.luau
+    -----------------------------------------------------------------------
+    Генерация визуально честных номеров под каждый тир редкости.
+
+    Важно: обычный номер НЕ МОЖЕТ случайно выглядеть как редкий.
+    Для common мы отбраковываем палиндромы, триплы, «круглые» и 001,
+    чтобы игрок не чувствовал обман, когда красивый номер помечен обычным.
+--]]
+
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+
+local PlateGenerator = {}
+
+-- Буквы, которые реально используются на российских номерах.
+local LETTERS = { "А", "В", "Е", "К", "М", "Н", "О", "Р", "С", "Т", "У", "Х" }
+
+-- Взвешенное распределение регионов: столичные встречаются чаще.
+local REGIONS = {
+    { code = "77", weight = 240 },
+    { code = "99", weight = 160 },
+    { code = "97", weight = 110 },
+    { code = "177", weight = 80 },
+    { code = "199", weight = 60 },
+    { code = "777", weight = 45 },
+    { code = "50", weight = 85 },
+    { code = "90", weight = 65 },
+    { code = "150", weight = 45 },
+    { code = "190", weight = 35 },
+    { code = "750", weight = 30 },
+    { code = "790", weight = 20 },
+    { code = "78", weight = 25 },
+    { code = "98", weight = 15 },
+    { code = "178", weight = 15 },
+    { code = "47", weight = 12 },
+    { code = "23", weight = 20 },
+    { code = "93", weight = 18 },
+    { code = "123", weight = 15 },
+    { code = "193", weight = 12 },
+    { code = "61", weight = 15 },
+    { code = "161", weight = 12 },
+    { code = "66", weight = 15 },
+    { code = "196", weight = 12 },
+    { code = "02", weight = 10 },
+    { code = "102", weight = 10 },
+    { code = "716", weight = 8 },
+}
+
+-- Курируемые спецсерии. Каждая имеет свой вес внутри тира blat.
+local BLAT_PLATES = {
+    { plate = "А777АА", region = "77", weight = 22, title = "Король трассы" },
+    { plate = "Е001КХ", region = "99", weight = 20, title = "Кремлёвский пропуск" },
+    { plate = "В888ВВ", region = "777", weight = 16, title = "Сибирский босс" },
+    { plate = "О001ОО", region = "77", weight = 14, title = "Ноль-ноль-один" },
+    { plate = "С777СС", region = "199", weight = 10, title = "Столичный авторитет" },
+    { plate = "М001ММ", region = "777", weight = 8, title = "Москва-Сити" },
+    { plate = "К888КК", region = "50", weight = 6, title = "Подмосковный волк" },
+    { plate = "Т001ТТ", region = "197", weight = 4, title = "Тайный гость" },
+}
+
+local function randomLetter()
+    return LETTERS[math.random(1, #LETTERS)]
+end
+
+local function randomRegion()
+    local entry = Util.WeightedPickList(REGIONS)
+    return entry.code
+end
+
+local function pad3(number)
+    return string.format("%03d", number)
+end
+
+local function isRepdigit(digits)
+    return string.sub(digits, 1, 1) == string.sub(digits, 2, 2)
+        and string.sub(digits, 2, 2) == string.sub(digits, 3, 3)
+end
+
+local function isPalindrome(digits)
+    return string.sub(digits, 1, 1) == string.sub(digits, 3, 3)
+end
+
+local function isRound(digits)
+    return string.sub(digits, 2, 3) == "00"
+end
+
+local function isCommonLooking(digits)
+    if isRepdigit(digits) or isPalindrome(digits) or isRound(digits) then
+        return false
+    end
+    if digits == "001" or digits == "777" then
+        return false
+    end
+    return true
+end
+
+local function randomLetters(notAllSame)
+    local first = randomLetter()
+    local second = randomLetter()
+    local third = randomLetter()
+
+    if notAllSame and first == second and second == third then
+        third = (second == "А") and "В" or "А"
+    end
+
+    return first, second, third
+end
+
+local function generateCommon()
+    local first, second, third = randomLetters(true)
+    local digits
+    local attempts = 0
+
+    repeat
+        digits = pad3(math.random(0, 999))
+        attempts = attempts + 1
+    until isCommonLooking(digits) or attempts >= 200
+
+    if not isCommonLooking(digits) then
+        -- Практически недостижимый фолбэк: строим гарантированно обычную комбинацию.
+        local a = math.random(1, 9)
+        local b = math.random(0, 9)
+        if b == a then
+            b = (b + 1) % 10
+        end
+        digits = string.format("%d%d%d", a, b, (a % 9) + 1)
+    end
+
+    return first .. digits .. second .. third, randomRegion()
+end
+
+local function generateNeat()
+    local pattern = math.random(1, 3)
+    local digits
+
+    if pattern == 1 then
+        -- Зеркало: 101, 505, 717.
+        local outer = math.random(1, 9)
+        local middle = math.random(0, 9)
+        if middle == outer then
+            middle = (middle + 1) % 10
+        end
+        digits = string.format("%d%d%d", outer, middle, outer)
+    elseif pattern == 2 then
+        -- Круглое: 100, 500, 900.
+        digits = string.format("%d00", math.random(1, 9))
+    else
+        -- Ноль внутри: 010, 050, 090.
+        digits = string.format("0%d0", math.random(1, 9))
+    end
+
+    local first, second, third = randomLetters(true)
+    return first .. digits .. second .. third, randomRegion()
+end
+
+local function generateDigits()
+    local digit = tostring(math.random(1, 9))
+    local digits = digit .. digit .. digit
+    local first, second, third = randomLetters(true)
+    return first .. digits .. second .. third, randomRegion()
+end
+
+local function generateLetters()
+    local letter = randomLetter()
+    local digits
+    local attempts = 0
+
+    repeat
+        digits = pad3(math.random(100, 999))
+        attempts = attempts + 1
+    until not isRepdigit(digits) or attempts >= 100
+
+    return letter .. digits .. letter .. letter, randomRegion()
+end
+
+local function generateBlat()
+    local entry = Util.WeightedPickList(BLAT_PLATES)
+    return entry.plate, entry.region, entry.title
+end
+
+--[[
+    Generate(rarityId, id) -> plate
+    Поля plate:
+      id, main, region, code, rarity, rolledAt, flavor
+--]]
+function PlateGenerator.Generate(rarityId, id)
+    local rarity = Config.Rarities[rarityId] or Config.Rarities.common
+    local main
+    local region
+    local flavor
+
+    if rarity.id == "blat" then
+        main, region, flavor = generateBlat()
+    elseif rarity.id == "neat" then
+        main, region = generateNeat()
+    elseif rarity.id == "digits" then
+        main, region = generateDigits()
+    elseif rarity.id == "letters" then
+        main, region = generateLetters()
+    else
+        main, region = generateCommon()
+    end
+
+    return {
+        id = id,
+        main = main,
+        region = region,
+        code = main .. " " .. region,
+        rarity = rarity.id,
+        rolledAt = os.time(),
+        flavor = flavor,
+    }
+end
+
+-- Доля конкретной спецсерии внутри тира blat (для честного «1 к ...»).
+function PlateGenerator.GetBlatVariantShare(plate)
+    local total = 0
+    for _, entry in ipairs(BLAT_PLATES) do
+        total = total + entry.weight
+    end
+
+    if total <= 0 then
+        return nil
+    end
+
+    for _, entry in ipairs(BLAT_PLATES) do
+        if entry.plate == plate then
+            return entry.weight / total
+        end
+    end
+
+    return nil
+end
+
+function PlateGenerator.GetBlatVariants()
+    return BLAT_PLATES
+end
+
+function PlateGenerator.GetLetters()
+    return LETTERS
+end
+
+return PlateGenerator
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX0007">
+      <Properties>
+        <string name="Name">QuestData</string>
+        <ProtectedString name="Source"><![CDATA[--[[
+    QuestData.luau
+    -----------------------------------------------------------------------
+    Сюжетная линия: 7 заказов от трёх NPC.
+    Каждый квест ссылается на тип условия:
+        sell    — продать N номеров
+        roll    — сделать N прокруток
+        rarity  — выбить N номеров указанной редкости
+        upgrade — прокачать улучшение до уровня N
+    Награда выдаётся деньгами, а вместе с ней открывается следующая зона.
+--]]
+
+local QuestData = {}
+
+QuestData.NPCs = {
+    baryga = {
+        id = "baryga",
+        modelName = "baryga",
+        name = "Скупой Барыга",
+        role = "Скупщик номеров",
+        color = Color3.fromRGB(255, 176, 86),
+        idle = {
+            "Чего стоишь? Генератор сам себя не прокрутит.",
+            "Номера скупаю, вопросы не задаю. Почти.",
+        },
+    },
+    collector = {
+        id = "collector",
+        modelName = "collector",
+        name = "Коллекционер",
+        role = "Охотник за редкостями",
+        color = Color3.fromRGB(86, 204, 242),
+        idle = {
+            "Редкость — это не цена. Редкость — это история.",
+            "Покажи, что у тебя в коллекции. Только не мусор.",
+        },
+    },
+    mechanic = {
+        id = "mechanic",
+        modelName = "mechanic",
+        name = "Механик",
+        role = "Тюнинг и удача",
+        color = Color3.fromRGB(86, 220, 140),
+        idle = {
+            "Металл любит уход, а номера — удачу.",
+            "Хочешь быстрее? Прокачай скорость. Хочешь реже? Прокачай удачу.",
+        },
+    },
+}
+
+QuestData.Quests = {
+    {
+        id = "q1_first_sale",
+        npc = "baryga",
+        title = "Первая сделка",
+        short = "Продай 5 номеров",
+        description = "Гоша скупает всё, что плохо лежит. Продай ему 5 номеров через инвентарь — и он поверит, что ты не случайный прохожий.",
+        type = "sell",
+        goal = 5,
+        reward = 750,
+        unlockZoneIndex = 2,
+        hint = "Открой инвентарь и нажми «Продать» на ненужных номерах.",
+        dialogue = {
+            intro = {
+                "О, свежий человек в гараже! Меня зовут Гоша. Я тут скупаю всё, что плохо прикручено.",
+                "Правило простое: крути генератор, а ненужные номера тащи мне. Пять штук — и я поверю, что ты не случайный прохожий.",
+            },
+            active = {
+                "Ну что, набрал? Я не вечный, у меня обед через двадцать минут.",
+            },
+            ready = {
+                "Вот это другое дело! Держи наличку. И присмотрись к гаражу напротив — там свет есть, уже не так тоскливо.",
+            },
+            claimed = {
+                "Всё, первый шаг сделан. Теперь можно и на поток выходить.",
+            },
+        },
+    },
+    {
+        id = "q2_conveyor",
+        npc = "baryga",
+        title = "Конвейер",
+        short = "Сделай 30 прокруток",
+        description = "Гоша хочет убедиться, что генератор у тебя работает как часы. Тридцать прокруток — и он расскажет, где водятся блатные номера.",
+        type = "roll",
+        goal = 30,
+        reward = 1800,
+        unlockZoneIndex = 3,
+        hint = "Просто крути генератор. Кулдаун можно сократить улучшением «Скорость прокрутки».",
+        dialogue = {
+            intro = {
+                "Ты знаешь, что у тебя генератор работает как новенький? Тридцать прокруток — и я расскажу, где водятся блатные номера.",
+                "Считаю каждую. Не вздумай схитрить, я всё вижу.",
+            },
+            active = {
+                "Считаю. Каждая прокрутка — плюс к репутации.",
+            },
+            ready = {
+                "Тридцать? Ну ты машина. Держи. Дальше тебя ждёт Аркадий — он у нас по редкостям и понтам.",
+            },
+            claimed = {
+                "Скорость — это деньги. Запомни.",
+            },
+        },
+    },
+    {
+        id = "q3_mirror",
+        npc = "collector",
+        title = "Зеркальный интерес",
+        short = "Выбей 3 зеркальных",
+        description = "Аркадий собирает симметрию. Выбей 3 зеркальных или ровных номера: 100, 505, 717 и их коллег.",
+        type = "rarity",
+        rarity = "neat",
+        goal = 3,
+        reward = 5000,
+        unlockZoneIndex = 4,
+        hint = "Зеркальные номера выпадают в 15.98% случаев. Удача тоже помогает.",
+        dialogue = {
+            intro = {
+                "Аркадий. Коллекционирую номера, которые не стыдно поставить на стену. Мне нужны три зеркальных.",
+                "Понимаешь, зеркало — это симметрия. А симметрия — это власть.",
+            },
+            active = {
+                "Мне не нужен мусор. Мне нужны зеркала: 100, 505, 717. Три штуки.",
+            },
+            ready = {
+                "Идеально. Видишь? Симметрия решает. Забирай деньги и добро пожаловать в МРЭО — там люди с деньгами.",
+            },
+            claimed = {
+                "Теперь твоя коллекция начинает что-то значить.",
+            },
+        },
+    },
+    {
+        id = "q4_triple",
+        npc = "collector",
+        title = "Красивые цифры",
+        short = "Выбей 2 трипла",
+        description = "Аркадию нужны две комбинации с одинаковыми цифрами: 111, 555, 888. Не спрашивай зачем. Просто найди.",
+        type = "rarity",
+        rarity = "digits",
+        goal = 2,
+        reward = 15000,
+        unlockZoneIndex = 5,
+        hint = "Триплы выпадают в 3.2% случаев. Терпение и удача.",
+        dialogue = {
+            intro = {
+                "Теперь серьёзный запрос. Две комбинации с одинаковыми цифрами — 111, 555, 888.",
+                "Не спрашивай зачем. Просто найди. И не приноси мне «111» из соседнего гаража.",
+            },
+            active = {
+                "Три одинаковые цифры. Красиво. Редко. Дорого.",
+            },
+            ready = {
+                "Вот. Это уже не просто номера, это заявка. Держи и не позорь коллекцию.",
+            },
+            claimed = {
+                "Люди платят за цифры больше, чем за машины. Запомни это.",
+            },
+        },
+    },
+    {
+        id = "q5_tuned_luck",
+        npc = "mechanic",
+        title = "Настройка удачи",
+        short = "Прокачай удачу до 3 уровня",
+        description = "Зоя считает, что генератор надо не крутить, а настраивать. Прокачай удачу до 3 уровня — и она покажет тюнинг-ателье.",
+        type = "upgrade",
+        upgrade = "luck",
+        goal = 3,
+        reward = 40000,
+        unlockZoneIndex = 6,
+        hint = "Улучшения открываются в магазине на вкладке «Прокачка».",
+        dialogue = {
+            intro = {
+                "Я Зоя, механик. Номера — это металл, а металл любит уход.",
+                "Прокачай удачу до третьего уровня, и я покажу тебе тюнинг-ателье. Там твоего уровня будет больше.",
+            },
+            active = {
+                "Удача не в багажнике лежит. Открой улучшения и вложись.",
+            },
+            ready = {
+                "Чувствуешь? Генератор задышал. Держи премию и заходи в ателье — там тебя заждались.",
+            },
+            claimed = {
+                "Не жалей денег на удачу. Жалей на плохие номера.",
+            },
+        },
+    },
+    {
+        id = "q6_letters",
+        npc = "mechanic",
+        title = "Буквенный почерк",
+        short = "Выбей номер с 3 одинаковыми буквами",
+        description = "Зоя хочет номер с тремя одинаковыми буквами: А123АА, В456ВВ. Говорит, такой даже на ржавом гараже смотрится как на выставке.",
+        type = "rarity",
+        rarity = "letters",
+        goal = 1,
+        reward = 120000,
+        unlockZoneIndex = 7,
+        hint = "Одинаковые буквы — 0.64%. Это уже серьёзная охота.",
+        dialogue = {
+            intro = {
+                "Зоя сказала, ты упёртый. Мне нужен номер с тремя одинаковыми буквами.",
+                "А123АА, В456ВВ — вот это по-нашему. Найди один такой, и я поверю в твою карму.",
+            },
+            active = {
+                "Буквы должны повторяться. Три одинаковые. Не две, не четыре.",
+            },
+            ready = {
+                "Красота! Такой номер даже на ржавом гараже смотрится как на выставке.",
+            },
+            claimed = {
+                "Остался последний заказ. И он серьёзный.",
+            },
+        },
+    },
+    {
+        id = "q7_blat",
+        npc = "collector",
+        title = "Блатной",
+        short = "Выбей блатной номер",
+        description = "Слушай сюда. А777АА, Е001КХ, О001ОО — такие номера не продаются, их передают. Выбей блатной номер и войди в клуб.",
+        type = "rarity",
+        rarity = "blat",
+        goal = 1,
+        reward = 1000000,
+        unlockZoneIndex = nil,
+        hint = "Блатной номер — 0.26% (1 к 384). Удача, зелья и VIP-статус повышают шансы.",
+        dialogue = {
+            intro = {
+                "Слушай сюда. Есть номера, которые не продаются. Их передают.",
+                "А777АА, Е001КХ, О001ОО. Выбей блатной — и ты в клубе. Миллион сверху, но это так, приятный бонус.",
+            },
+            active = {
+                "Блатной номер — это 0.26%. Одна из трёхсот восьмидесяти четырёх прокруток. Крути. Удача любит упёртых.",
+            },
+            ready = {
+                "Ты серьёзно? Ты это выбил?! Всё, мужик, ты легенда. Забирай миллион и место в элите.",
+            },
+            claimed = {
+                "Теперь твой номер знает весь сервер. Не подведи.",
+            },
+        },
+    },
+}
+
+QuestData.FinaleLines = {
+    "Всё, учитель. Сюжет пройден, но генератор не выключается.",
+    "Теперь твоя цель — коллекция, блатные номера и место в топе. Покажи этому серверу, кто тут легенда.",
+}
+
+function QuestData.GetQuest(index)
+    return QuestData.Quests[index]
+end
+
+function QuestData.GetNpc(npcId)
+    return QuestData.NPCs[npcId]
+end
+
+function QuestData.GetNpcName(npcId)
+    local npc = QuestData.NPCs[npcId]
+    if npc then
+        return npc.name
+    end
+    return "NPC"
+end
+
+return QuestData
+]]></ProtectedString>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>
