@@ -36,7 +36,7 @@ func _run_smoke_test() -> void:
 	if not _check(first_player.collected_pickups.has("BerryCluster_01"), "Collected pickup ID was not recorded."):
 		return
 
-	var failed_placement := first_player.try_place_campfire_at(Vector3(0.0, 0.0, 5.0))
+	var failed_placement: bool = bool(first_player.call("try_place_campfire_at", Vector3(0.0, 0.0, 5.0)))
 	if not _check(not failed_placement, "Campfire was placed without enough materials."):
 		return
 	if not _check(int(first_player.inventory["wood"]) == 2, "Failed placement consumed wood."):
@@ -46,7 +46,8 @@ func _run_smoke_test() -> void:
 
 	first_player.add_resource("wood", 2)
 	first_player.add_resource("stone", 1)
-	if not _check(first_player.try_place_campfire_at(Vector3(0.0, 0.0, 5.0)), "Campfire placement failed with enough materials."):
+	var successful_placement: bool = bool(first_player.call("try_place_campfire_at", Vector3(0.0, 0.0, 5.0)))
+	if not _check(successful_placement, "Campfire placement failed with enough materials."):
 		return
 	if not _check(int(first_player.inventory["wood"]) == 1, "Campfire recipe did not consume exactly 3 wood."):
 		return
