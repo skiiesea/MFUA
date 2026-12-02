@@ -315,9 +315,9 @@ func load_game(show_message: bool = true) -> bool:
 	placed_campfires.clear()
 	var saved_campfires: Variant = config.get_value("world", "placed_campfires", [])
 	if saved_campfires is Array:
-		for saved_position in saved_campfires:
-			if typeof(saved_position) == TYPE_VECTOR3:
-				var campfire_position: Vector3 = saved_position
+		for campfire_save_entry in saved_campfires:
+			if typeof(campfire_save_entry) == TYPE_VECTOR3:
+				var campfire_position: Vector3 = campfire_save_entry
 				if not placed_campfires.has(campfire_position):
 					placed_campfires.append(campfire_position)
 
