@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - codex/afterlight-godot
+      - codex/afterlight-godot-campfire
     paths:
       - "afterlight/**"
       - ".github/workflows/afterlight-godot-ci.yml"
