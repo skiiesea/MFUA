@@ -205,7 +205,7 @@ func _place_campfire() -> void:
 		_show_notification("NO SUITABLE GROUND")
 		return
 
-	var collider: Object = hit.get("collider")
+	var collider := hit.get("collider") as Node
 	if collider == null or collider.name != "ValleyGround":
 		_show_notification("PLACE THE CAMPFIRE ON OPEN GROUND")
 		return
