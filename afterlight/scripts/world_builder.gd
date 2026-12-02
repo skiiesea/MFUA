@@ -22,6 +22,7 @@ func _ready() -> void:
 	_create_rocks()
 	_create_pickups()
 	_restore_collected_pickups()
+	_restore_placed_campfires()
 
 
 func _create_materials() -> void:
@@ -377,6 +378,106 @@ func _spawn_pickup(
 		pickup.add_child(stone)
 
 	add_child(pickup)
+
+
+func spawn_campfire(world_position: Vector3) -> bool:
+	var campfire := Area3D.new()
+	campfire.name = "Campfire_%02d" % (get_tree().get_nodes_in_group("campfires").size() + 1)
+	campfire.position = world_position + Vector3(0.0, 0.06, 0.0)
+	campfire.collision_layer = 1
+	campfire.collision_mask = 0
+	campfire.set_script(load("res://scripts/campfire.gd"))
+
+	var interaction_shape := CollisionShape3D.new()
+	var interaction_sphere := SphereShape3D.new()
+	interaction_sphere.radius = 1.25
+	interaction_shape.shape = interaction_sphere
+	interaction_shape.position.y = 0.48
+	campfire.add_child(interaction_shape)
+
+	var log_material := _make_material(Color(0.24, 0.12, 0.07))
+	var log_mesh := CylinderMesh.new()
+	log_mesh.top_radius = 0.13
+	log_mesh.bottom_radius = 0.13
+	log_mesh.height = 1.05
+	log_mesh.radial_segments = 6
+
+	var first_log := MeshInstance3D.new()
+	first_log.name = "Firewood_A"
+	first_log.mesh = log_mesh
+	first_log.material_override = log_material
+	first_log.position = Vector3(0.0, 0.24, 0.0)
+	first_log.rotation.z = PI / 2.0
+	campfire.add_child(first_log)
+
+	var second_log := MeshInstance3D.new()
+	second_log.name = "Firewood_B"
+	second_log.mesh = log_mesh
+	second_log.material_override = log_material
+	second_log.position = Vector3(0.0, 0.24, 0.0)
+	second_log.rotation.x = PI / 2.0
+	campfire.add_child(second_log)
+
+	for stone_index in range(7):
+		var angle := TAU * float(stone_index) / 7.0
+		var stone_mesh := SphereMesh.new()
+		stone_mesh.radius = 0.2
+		stone_mesh.height = 0.25
+		stone_mesh.radial_segments = 7
+		stone_mesh.rings = 4
+		var stone := MeshInstance3D.new()
+		stone.name = "FireRingStone_%02d" % stone_index
+		stone.mesh = stone_mesh
+		stone.material_override = rock_material
+		stone.position = Vector3(cos(angle) * 0.72, 0.13, sin(angle) * 0.72)
+		stone.scale = Vector3(1.0, 0.7, 0.9)
+		campfire.add_child(stone)
+
+	var flame_material := StandardMaterial3D.new()
+	flame_material.albedo_color = Color(1.0, 0.32, 0.08)
+	flame_material.emission_enabled = true
+	flame_material.emission = Color(1.0, 0.2, 0.035)
+	flame_material.emission_energy_multiplier = 1.35
+	flame_material.roughness = 1.0
+
+	var flame_mesh := SphereMesh.new()
+	flame_mesh.radius = 0.27
+	flame_mesh.height = 0.72
+	flame_mesh.radial_segments = 7
+	flame_mesh.rings = 4
+	var flame := MeshInstance3D.new()
+	flame.name = "StaticFlame"
+	flame.mesh = flame_mesh
+	flame.material_override = flame_material
+	flame.position = Vector3(0.0, 0.68, 0.0)
+	flame.scale = Vector3(0.75, 1.0, 0.75)
+	campfire.add_child(flame)
+
+	var fire_light := OmniLight3D.new()
+	fire_light.name = "CampfireLight"
+	fire_light.position = Vector3(0.0, 0.8, 0.0)
+	fire_light.light_color = Color(1.0, 0.48, 0.2)
+	fire_light.light_energy = 0.7
+	fire_light.omni_range = 5.0
+	fire_light.shadow_enabled = false
+	campfire.add_child(fire_light)
+
+	add_child(campfire)
+	return true
+
+
+func _restore_placed_campfires() -> void:
+	var player: Node = get_node_or_null("Player")
+	if player == null:
+		return
+
+	var saved_positions: Variant = player.get("placed_campfires")
+	if not (saved_positions is Array):
+		return
+
+	for world_position in saved_positions:
+		if typeof(world_position) == TYPE_VECTOR3:
+			spawn_campfire(world_position)
 
 
 func _restore_collected_pickups() -> void:
