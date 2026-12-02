@@ -381,12 +381,19 @@ func _spawn_pickup(
 
 
 func spawn_campfire(world_position: Vector3) -> bool:
+	var campfire_index := 1
+	while has_node("Campfire_%02d" % campfire_index):
+		campfire_index += 1
+
 	var campfire := Area3D.new()
-	campfire.name = "Campfire_%02d" % (get_tree().get_nodes_in_group("campfires").size() + 1)
+	campfire.name = "Campfire_%02d" % campfire_index
+	var campfire_script := load("res://scripts/campfire.gd") as Script
+	if campfire_script == null:
+		return false
 	campfire.position = world_position + Vector3(0.0, 0.06, 0.0)
 	campfire.collision_layer = 1
 	campfire.collision_mask = 0
-	campfire.set_script(load("res://scripts/campfire.gd"))
+	campfire.set_script(campfire_script)
 
 	var interaction_shape := CollisionShape3D.new()
 	var interaction_sphere := SphereShape3D.new()
@@ -475,9 +482,10 @@ func _restore_placed_campfires() -> void:
 	if not (saved_positions is Array):
 		return
 
-	for world_position in saved_positions:
-		if typeof(world_position) == TYPE_VECTOR3:
-			spawn_campfire(world_position)
+	for saved_position in saved_positions:
+		if typeof(saved_position) == TYPE_VECTOR3:
+			var campfire_position: Vector3 = saved_position
+			spawn_campfire(campfire_position)
 
 
 func _restore_collected_pickups() -> void:
