@@ -57,6 +57,8 @@ The environment still uses built-in Godot meshes and materials. There are no ext
 | Release mouse | Esc |
 | Re-capture mouse | Left mouse button |
 
+Campfire placement is accepted only on the open valley ground; aiming at walls, trees or other blocked surfaces leaves the inventory unchanged.
+
 ## Performance principles
 
 The forest uses MultiMesh for repeated geometry, simple materials and no external high-resolution textures. Tree shadows are disabled. The campfire uses one point light without shadows. The sun still casts shadows on the remaining scene; if the target PC falls below 30 FPS, reduce shadow distance and tree density before adding post-processing.
