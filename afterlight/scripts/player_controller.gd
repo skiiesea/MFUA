@@ -1,7 +1,7 @@
 extends CharacterBody3D
 
 const SAVE_PATH: String = "user://afterlight_save.cfg"
-const SAVE_VERSION: int = 1
+const SAVE_VERSION: int = 2
 const POND_POSITION: Vector2 = Vector2(22.0, -23.0)
 const POND_DRINK_DISTANCE: float = 8.5
 
@@ -24,6 +24,7 @@ var inventory: Dictionary = {
 	"berries": 0
 }
 var collected_pickups: Array[String] = []
+var placed_campfires: Array[Vector3] = []
 
 var health: float = 100.0
 var hunger: float = 100.0
@@ -69,6 +70,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_consume_berries()
 		elif event.is_action_pressed("drink_water"):
 			_drink_from_pond()
+		elif event.is_action_pressed("build_campfire"):
+			_place_campfire()
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -128,7 +131,7 @@ func _update_interaction_prompt() -> void:
 	var target: Object = interaction_ray.get_collider()
 	if target != null and target.has_method("interact"):
 		var target_name := str(target.get("display_name"))
-		prompt_label.text = "[E]  PICK UP  " + target_name
+		prompt_label.text = "[E]  INTERACT  " + target_name
 	else:
 		prompt_label.text = ""
 
@@ -186,6 +189,64 @@ func _drink_from_pond() -> void:
 	_show_notification("DRANK FROM THE POND")
 
 
+func _place_campfire() -> void:
+	var forward := -global_transform.basis.z
+	forward.y = 0.0
+	forward = forward.normalized()
+	var target_position := global_position + forward * 2.5
+	var query := PhysicsRayQueryParameters3D.new()
+	query.from = Vector3(target_position.x, global_position.y + 3.0, target_position.z)
+	query.to = Vector3(target_position.x, global_position.y - 3.0, target_position.z)
+	query.exclude = [get_rid()]
+	query.collision_mask = 1
+
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		_show_notification("NO SUITABLE GROUND")
+		return
+
+	var collider: Object = hit.get("collider")
+	if collider == null or collider.name != "ValleyGround":
+		_show_notification("PLACE THE CAMPFIRE ON OPEN GROUND")
+		return
+
+	var hit_normal: Vector3 = hit.get("normal", Vector3.UP)
+	if hit_normal.dot(Vector3.UP) < 0.85:
+		_show_notification("GROUND IS TOO STEEP")
+		return
+
+	var hit_position: Vector3 = hit.get("position", target_position)
+	try_place_campfire_at(hit_position)
+
+
+func try_place_campfire_at(world_position: Vector3) -> bool:
+	if int(inventory.get("wood", 0)) < 3 or int(inventory.get("stone", 0)) < 2:
+		_show_notification("CAMPFIRE NEEDS 3 WOOD AND 2 STONE")
+		return false
+
+	for existing_position in placed_campfires:
+		if existing_position.distance_to(world_position) < 2.5:
+			_show_notification("TOO CLOSE TO ANOTHER CAMPFIRE")
+			return false
+
+	var world := get_parent()
+	if world == null or not world.has_method("spawn_campfire"):
+		_show_notification("CAMPFIRE CANNOT BE PLACED HERE")
+		return false
+
+	var spawned: Variant = world.call("spawn_campfire", world_position)
+	if not bool(spawned):
+		_show_notification("CAMPFIRE PLACEMENT FAILED")
+		return false
+
+	inventory["wood"] = int(inventory["wood"]) - 3
+	inventory["stone"] = int(inventory["stone"]) - 2
+	placed_campfires.append(world_position)
+	_update_inventory_hud()
+	_show_notification("CAMPFIRE BUILT")
+	return true
+
+
 func save_game() -> bool:
 	var config := ConfigFile.new()
 	config.set_value("meta", "version", SAVE_VERSION)
@@ -198,6 +259,7 @@ func save_game() -> bool:
 	config.set_value("player", "thirst", thirst)
 	config.set_value("player", "stamina", stamina)
 	config.set_value("world", "collected_pickups", collected_pickups)
+	config.set_value("world", "placed_campfires", placed_campfires)
 
 	var error := config.save(SAVE_PATH)
 	if error == OK:
@@ -217,7 +279,7 @@ func load_game(show_message: bool = true) -> bool:
 		return false
 
 	var version := int(config.get_value("meta", "version", 0))
-	if version != SAVE_VERSION:
+	if version < 1 or version > SAVE_VERSION:
 		if show_message:
 			_show_notification("SAVE VERSION NOT SUPPORTED")
 		return false
@@ -250,6 +312,13 @@ func load_game(show_message: bool = true) -> bool:
 			if pickup_id is String and not collected_pickups.has(pickup_id):
 				collected_pickups.append(pickup_id)
 
+	placed_campfires.clear()
+	var saved_campfires: Variant = config.get_value("world", "placed_campfires", [])
+	if saved_campfires is Array:
+		for campfire_position in saved_campfires:
+			if typeof(campfire_position) == TYPE_VECTOR3 and not placed_campfires.has(campfire_position):
+				placed_campfires.append(campfire_position)
+
 	_update_inventory_hud()
 	_update_survival_hud()
 	if show_message:
@@ -278,6 +347,10 @@ func _update_survival_hud() -> void:
 		int(roundf(thirst)),
 		int(roundf(stamina))
 	]
+
+
+func show_notification(message: String) -> void:
+	_show_notification(message)
 
 
 func _show_notification(message: String) -> void:
