@@ -64,3 +64,7 @@ drink_water={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":50)]
 }
+build_campfire={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":67)]
+}
