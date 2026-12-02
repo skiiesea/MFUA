@@ -2,7 +2,7 @@
 
 ## Automated CI checks
 
-The workflow uses Godot 4.3.3 in headless mode.
+The workflow uses Godot 4.3.0 in headless mode.
 
 - [ ] Project imports without script parse errors.
 - [ ] Main scene instantiates.
@@ -10,6 +10,10 @@ The workflow uses Godot 4.3.3 in headless mode.
 - [ ] Berry pickup updates inventory and records its pickup ID.
 - [ ] Save file stores inventory and collected pickup IDs.
 - [ ] A new scene instance restores inventory and does not respawn a collected pickup.
+- [ ] A version 1 save loads after the save format is upgraded.
+- [ ] Campfire placement rejects insufficient materials without consuming them.
+- [ ] A successful campfire craft consumes exactly 3 wood and 2 stone.
+- [ ] The placed campfire is restored after loading.
 
 ## Manual checks on the target Windows PC
 
@@ -34,6 +38,10 @@ The workflow uses Godot 4.3.3 in headless mode.
 - [ ] Press 1 and confirm berries decrease while hunger increases.
 - [ ] Walk to the pond and press 2; thirst increases.
 - [ ] Press 2 away from the pond; no water is consumed.
+- [ ] Collect at least 3 wood and 2 stone, aim at open ground and press C.
+- [ ] Confirm C does not consume resources when aimed at a wall, tree or invalid surface.
+- [ ] Confirm a placed campfire displays an interaction prompt when targeted with the crosshair.
+- [ ] Save with F5, restart/load with F9 and confirm the campfire remains in place.
 - [ ] Hunger and thirst decrease gradually; health decreases only when either reaches zero.
 
 ### Save/load
