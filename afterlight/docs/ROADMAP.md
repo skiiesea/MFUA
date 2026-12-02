@@ -14,14 +14,15 @@
 - [ ] Manual graphics/input smoke test on the target PC.
 - [ ] Measure average and lowest FPS at 1280x720 on the GT 1030.
 
-## Next: first campfire loop
+## First campfire loop
 
 - [ ] Add item definitions and simple inventory capacity rules.
-- [ ] Add a campfire recipe (wood + stone).
-- [ ] Place the campfire in front of the player with a valid-ground check.
-- [ ] Add a low-cost flame/light effect and a simple interaction prompt.
-- [ ] Save and restore the placed campfire.
-- [ ] Test that materials are consumed only after successful placement.
+- [x] Add a campfire recipe (3 wood + 2 stone).
+- [x] Place the campfire in front of the player only when the ray hits the open valley ground.
+- [x] Add a low-cost emissive flame, one shadowless point light and an interaction prompt.
+- [x] Save and restore placed campfire positions.
+- [x] Test insufficient-material rejection and exact resource consumption on successful placement.
+- [ ] Add a rest interaction and balance its survival costs.
 
 ## World systems
 
