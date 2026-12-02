@@ -21,12 +21,15 @@ The current Godot branch contains:
 - Basic collision for the valley floor, station and nearby tree trunks.
 - Runtime inventory for wood, stone and wild berries.
 - Resource pickups that cannot be collected twice during a session.
+- Campfire recipe: 3 wood + 2 stone, placed on open ground in front of the player with the C key.
+- Low-cost campfire model with an emissive flame and one shadowless point light.
+- Placed campfires are stored in the save and recreated after loading.
 - Hunger, thirst, health and stamina values with a compact HUD.
 - Eating gathered berries restores hunger and a small amount of health.
 - Drinking is available near the pond.
 - F5 saves player position, view direction, inventory, survival values and collected pickup IDs.
 - F9 loads the saved state and removes already collected pickups after the world is created.
-- Versioned ConfigFile save format (version 1).
+- Versioned ConfigFile save format (version 2), with backward loading support for version 1 saves.
 
 The environment still uses built-in Godot meshes and materials. There are no external asset packs or high-resolution textures.
 
@@ -48,6 +51,7 @@ The environment still uses built-in Godot meshes and materials. There are no ext
 | Pick up resource | E |
 | Eat one berry | 1 |
 | Drink near the pond | 2 |
+| Craft and place campfire (3 wood + 2 stone) | C |
 | Save | F5 |
 | Load | F9 |
 | Release mouse | Esc |
@@ -55,7 +59,7 @@ The environment still uses built-in Godot meshes and materials. There are no ext
 
 ## Performance principles
 
-The forest uses MultiMesh for repeated geometry, simple materials and no external high-resolution textures. Tree shadows are disabled. The sun still casts shadows on the remaining scene; if the target PC falls below 30 FPS, reduce shadow distance and tree density before adding post-processing.
+The forest uses MultiMesh for repeated geometry, simple materials and no external high-resolution textures. Tree shadows are disabled. The campfire uses one point light without shadows. The sun still casts shadows on the remaining scene; if the target PC falls below 30 FPS, reduce shadow distance and tree density before adding post-processing.
 
 The 30 FPS target is not yet verified on the user's GT 1030 system. A real two-minute playtest at 1280x720 is still required.
 
