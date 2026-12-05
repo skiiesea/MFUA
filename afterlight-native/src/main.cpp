@@ -58,6 +58,17 @@ float DistanceXZ(Vector3 a, Vector3 b) {
     return std::sqrt(dx * dx + dz * dz);
 }
 
+bool IsUnderStationRoof(Vector3 position) {
+    // The station roof covers the walkable interior; keep a small margin from open walls.
+    return position.x > -6.1f && position.x < 6.1f &&
+           position.z > 27.35f && position.z < 34.65f;
+}
+
+float StaminaRecoveryRate(const Player& player) {
+    // Rain chills an exposed survivor. The station interior blocks the weather penalty.
+    return player.raining && !IsUnderStationRoof(player.position) ? 8.0f : 19.0f;
+}
+
 bool CanRestAtCampfire(const Player& player) {
     const float daylight = std::sin(player.dayTime * 6.2831853f);
     return player.campfirePlaced &&
@@ -514,6 +525,20 @@ int RunSelfTests() {
     rested.hunger = 10.0f;
     check(!CanRestAtCampfire(rested), "campfire rest requires enough food and water");
 
+    Player stormTest;
+    stormTest.raining = true;
+    stormTest.position = {0.0f, 1.8f, 31.0f};
+    check(IsUnderStationRoof(stormTest.position), "station interior counts as rain shelter");
+    check(std::abs(StaminaRecoveryRate(stormTest) - 19.0f) < 0.001f,
+          "station shelter prevents the storm stamina penalty");
+    stormTest.position = {12.0f, 1.8f, 31.0f};
+    check(!IsUnderStationRoof(stormTest.position), "outside station bounds are exposed");
+    check(std::abs(StaminaRecoveryRate(stormTest) - 8.0f) < 0.001f,
+          "rain slows stamina recovery outside shelter");
+    stormTest.raining = false;
+    check(std::abs(StaminaRecoveryRate(stormTest) - 19.0f) < 0.001f,
+          "dry weather restores normal stamina recovery");
+
     return passed ? 0 : 1;
 }
 
@@ -627,7 +652,7 @@ int main(int argc, char** argv) {
         }
 
         if (!IsKeyDown(KEY_LEFT_SHIFT) || movementLength < 0.001f)
-            player.stamina = std::min(100.0f, player.stamina + 19.0f * dt);
+            player.stamina = std::min(100.0f, player.stamina + StaminaRecoveryRate(player) * dt);
         player.hunger = std::max(0.0f, player.hunger - 0.035f * dt);
         player.thirst = std::max(0.0f, player.thirst - (player.raining ? 0.045f : 0.065f) * dt);
         if (player.hunger <= 0.0f || player.thirst <= 0.0f)
@@ -882,7 +907,9 @@ int main(int argc, char** argv) {
         drawBar(32, 98, "FOOD", player.hunger, Color{190, 151, 83, 255});
         drawBar(32, 113, "WATER", player.thirst, Color{83, 147, 173, 255});
         DrawText(TextFormat("STAMINA %i%%", static_cast<int>(player.stamina)), 208, 84, 12, RAYWHITE);
-        DrawText(player.raining ? "RAIN" : "DRY", 208, 101, 12, Color{183, 197, 193, 255});
+        const bool shelteredFromRain = IsUnderStationRoof(player.position);
+        DrawText(player.raining ? (shelteredFromRain ? "RAIN / SHELTER" : "RAIN / EXPOSED") : "DRY",
+                 208, 101, 12, Color{183, 197, 193, 255});
         DrawText(daylight > 0.25f ? "DAY" : "NIGHT", 208, 116, 12, Color{225, 214, 180, 255});
 
         DrawLine(SCREEN_WIDTH / 2 - 8, SCREEN_HEIGHT / 2, SCREEN_WIDTH / 2 + 8,
