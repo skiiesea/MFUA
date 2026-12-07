@@ -1,8 +1,8 @@
 #include <iostream>
 #include <iomanip>
 #include <fstream>
-#include <std::chrono>
-#include <std::string>
+#include <chrono>
+#include <string>
 
 #include "functions.h"
 #include "formulas.h"
