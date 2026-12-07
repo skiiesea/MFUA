@@ -7,6 +7,7 @@
 #include <string>
 #include <algorithm>
 #include <chrono>
+#include <clocale>
 
 #include "functions.h"
 #include "formulas.h"
@@ -80,7 +81,7 @@ Point coordinate_descent(Point start, double eps, int& iterations, double& time_
 
     Point current = start;
     ofstream file(file_name);
-    file << "iteration,x,y,function\n";
+    file << "iteration,x1,x2,f\n";
     save_iteration(file, 0, current);
 
     iterations = 0;
@@ -281,7 +282,7 @@ int main() {
     };
 
     ofstream results("results.csv");
-    results << "method,set,start_x,start_y,iterations,time_ms,x,y,function\n";
+    results << "method,parameter_set,start_x1,start_x2,iterations,time_ms,x1,x2,f\n";
 
     cout << "Лабораторная работа №2. Вариант №15\n";
     cout << "Точность: " << eps << "\n\n";
