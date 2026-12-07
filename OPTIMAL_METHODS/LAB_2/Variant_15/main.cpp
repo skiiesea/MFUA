@@ -3,6 +3,7 @@
 #include <fstream>
 #include <chrono>
 #include <string>
+#include <filesystem>
 
 #include "functions.h"
 #include "formulas.h"
@@ -20,7 +21,9 @@ int main() {
         {0.0, -0.5}
     };
 
-    std::ofstream results("results.csv");
+    std::filesystem::create_directories("results");
+
+    std::ofstream results("results/results.csv");
     results << "method,set,x_start,y_start,iterations,time_ms,x,y,f\n";
 
     std::cout << std::fixed << std::setprecision(6);
@@ -34,7 +37,7 @@ int main() {
         std::string name = "set_" + std::to_string(i + 1) + "_";
 
         auto start_time = std::chrono::steady_clock::now();
-        minimum = coordinate_descent(starts[i], eps, iterations, name + "coordinate.csv");
+        minimum = coordinate_descent(starts[i], eps, iterations, "results/" + name + "coordinate.csv");
         auto finish_time = std::chrono::steady_clock::now();
         time_ms = std::chrono::duration<double, std::milli>(finish_time - start_time).count();
 
@@ -50,7 +53,7 @@ int main() {
         std::cout << "Time: " << time_ms << " ms\n\n";
 
         start_time = std::chrono::steady_clock::now();
-        minimum = gauss_seidel(starts[i], eps, iterations, name + "gauss_seidel.csv");
+        minimum = gauss_seidel(starts[i], eps, iterations, "results/" + name + "gauss_seidel.csv");
         finish_time = std::chrono::steady_clock::now();
         time_ms = std::chrono::duration<double, std::milli>(finish_time - start_time).count();
 
@@ -66,7 +69,7 @@ int main() {
         std::cout << "Time: " << time_ms << " ms\n\n";
 
         start_time = std::chrono::steady_clock::now();
-        minimum = nelder_mead(starts[i], eps, step, iterations, name + "nelder_mead.csv");
+        minimum = nelder_mead(starts[i], eps, step, iterations, "results/" + name + "nelder_mead.csv");
         finish_time = std::chrono::steady_clock::now();
         time_ms = std::chrono::duration<double, std::milli>(finish_time - start_time).count();
 
