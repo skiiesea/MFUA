@@ -8,39 +8,32 @@
 #include <algorithm>
 #include <chrono>
 
+#include "functions.h"
+#include "formulas.h"
+
 using namespace std;
 
-struct Point {
-    double x, y;
-};
-
-struct Result {
-    string method;
-    Point point;
-    double value;
-    int iterations;
-    double time_ms;
-};
-
-double function_value(Point p) {
-    double x = p.x;
-    double y = p.y;
-    return (4.0 - 2.1 * x * x + pow(x, 4) / 3.0) * x * x
-        + x * y + (-4.0 + 4.0 * y * y) * y * y;
-}
-
-// Golden section search on one coordinate.
-double golden_search(Point p, int coordinate, double left, double right, double eps) {
+double golden_search(Point point, int coordinate, double left, double right, double eps) {
     const double ratio = (sqrt(5.0) - 1.0) / 2.0;
+
     double a = left;
     double b = right;
     double c = b - ratio * (b - a);
     double d = a + ratio * (b - a);
-    Point pc = p, pd = p;
-    if (coordinate == 0) { pc.x = c; pd.x = d; }
-    else { pc.y = c; pd.y = d; }
-    double fc = function_value(pc);
-    double fd = function_value(pd);
+
+    Point point_c = point;
+    Point point_d = point;
+
+    if (coordinate == 0) {
+        point_c.x = c;
+        point_d.x = d;
+    } else {
+        point_c.y = c;
+        point_d.y = d;
+    }
+
+    double fc = function_value(point_c);
+    double fd = function_value(point_d);
 
     while (b - a > eps) {
         if (fc < fd) {
@@ -48,164 +41,237 @@ double golden_search(Point p, int coordinate, double left, double right, double 
             d = c;
             fd = fc;
             c = b - ratio * (b - a);
-            pc = p;
-            if (coordinate == 0) pc.x = c;
-            else pc.y = c;
-            fc = function_value(pc);
+
+            point_c = point;
+            if (coordinate == 0) {
+                point_c.x = c;
+            } else {
+                point_c.y = c;
+            }
+            fc = function_value(point_c);
         } else {
             a = c;
             c = d;
             fc = fd;
             d = a + ratio * (b - a);
-            pd = p;
-            if (coordinate == 0) pd.x = d;
-            else pd.y = d;
-            fd = function_value(pd);
+
+            point_d = point;
+            if (coordinate == 0) {
+                point_d.x = d;
+            } else {
+                point_d.y = d;
+            }
+            fd = function_value(point_d);
         }
     }
+
     return (a + b) / 2.0;
 }
 
-// Both new coordinates are found using the old point.
-Result coordinate_descent(Point start, double eps, const string& file_name) {
+void save_iteration(ofstream& file, int iteration, Point point) {
+    file << iteration << ','
+         << point.x << ','
+         << point.y << ','
+         << function_value(point) << '\n';
+}
+
+Point coordinate_descent(Point start, double eps, int& iterations, double& time_ms, const string& file_name) {
     auto begin = chrono::high_resolution_clock::now();
+
     Point current = start;
-    ofstream csv(file_name);
-    csv << "iteration,x1,x2,f\n";
-    csv << 0 << ',' << current.x << ',' << current.y << ',' << function_value(current) << '\n';
+    ofstream file(file_name);
+    file << "iteration,x,y,function\n";
+    save_iteration(file, 0, current);
 
-    int iteration = 0;
-    for (; iteration < 10000; ++iteration) {
+    iterations = 0;
+
+    for (int i = 0; i < 10000; ++i) {
         Point old = current;
-        Point next_x = old;
-        next_x.x = golden_search(old, 0, old.x - 0.5, old.x + 0.5, eps / 10.0);
-        Point next_y = old;
-        next_y.y = golden_search(old, 1, old.y - 0.5, old.y + 0.5, eps / 10.0);
-        current.x = next_x.x;
-        current.y = next_y.y;
+        Point next = old;
 
-        csv << iteration + 1 << ',' << current.x << ',' << current.y << ',' << function_value(current) << '\n';
+        next.x = golden_search(old, 0, old.x - 0.5, old.x + 0.5, eps / 10.0);
+        next.y = golden_search(old, 1, old.y - 0.5, old.y + 0.5, eps / 10.0);
+
+        current = next;
+        iterations = i + 1;
+        save_iteration(file, iterations, current);
+
         if (hypot(current.x - old.x, current.y - old.y) < eps) {
-            ++iteration;
             break;
         }
     }
 
-    csv.close();
+    file.close();
+
     auto end = chrono::high_resolution_clock::now();
-    double ms = chrono::duration<double, milli>(end - begin).count();
-    return {"Покоординатный спуск", current, function_value(current), iteration, ms};
+    time_ms = chrono::duration<double, milli>(end - begin).count();
+
+    return current;
 }
 
-// The new x coordinate is used immediately when y is minimized.
-Result gauss_seidel(Point start, double eps, const string& file_name) {
+Point gauss_seidel(Point start, double eps, int& iterations, double& time_ms, const string& file_name) {
     auto begin = chrono::high_resolution_clock::now();
-    Point current = start;
-    ofstream csv(file_name);
-    csv << "iteration,x1,x2,f\n";
-    csv << 0 << ',' << current.x << ',' << current.y << ',' << function_value(current) << '\n';
 
-    int iteration = 0;
-    for (; iteration < 10000; ++iteration) {
+    Point current = start;
+    ofstream file(file_name);
+    file << "iteration,x,y,function\n";
+    save_iteration(file, 0, current);
+
+    iterations = 0;
+
+    for (int i = 0; i < 10000; ++i) {
         Point old = current;
+
         current.x = golden_search(current, 0, current.x - 0.5, current.x + 0.5, eps / 10.0);
         current.y = golden_search(current, 1, current.y - 0.5, current.y + 0.5, eps / 10.0);
-        csv << iteration + 1 << ',' << current.x << ',' << current.y << ',' << function_value(current) << '\n';
+
+        iterations = i + 1;
+        save_iteration(file, iterations, current);
 
         if (hypot(current.x - old.x, current.y - old.y) < eps) {
-            ++iteration;
             break;
         }
     }
 
-    csv.close();
+    file.close();
+
     auto end = chrono::high_resolution_clock::now();
-    double ms = chrono::duration<double, milli>(end - begin).count();
-    return {"Гаусс — Зейдель", current, function_value(current), iteration, ms};
+    time_ms = chrono::duration<double, milli>(end - begin).count();
+
+    return current;
 }
 
-Result nelder_mead(Point start, double eps, double step, const string& file_name) {
+Point nelder_mead(Point start, double eps, double step, int& iterations, double& time_ms, const string& file_name) {
     auto begin = chrono::high_resolution_clock::now();
-    array<Point, 3> p = {{{start.x, start.y}, {start.x + step, start.y}, {start.x, start.y + step}}};
-    ofstream csv(file_name);
-    csv << "iteration,x1,x2,f\n";
 
-    int iteration = 0;
-    for (; iteration < 10000; ++iteration) {
-        sort(p.begin(), p.end(), [](Point a, Point b) {
+    array<Point, 3> points = {{
+        {start.x, start.y},
+        {start.x + step, start.y},
+        {start.x, start.y + step}
+    }};
+
+    ofstream file(file_name);
+    file << "iteration,x,y,function\n";
+
+    iterations = 0;
+
+    for (int i = 0; i < 10000; ++i) {
+        sort(points.begin(), points.end(), [](Point a, Point b) {
             return function_value(a) < function_value(b);
         });
-        csv << iteration << ',' << p[0].x << ',' << p[0].y << ',' << function_value(p[0]) << '\n';
+
+        Point best = points[0];
+        save_iteration(file, i, best);
 
         double diameter = max({
-            hypot(p[0].x - p[1].x, p[0].y - p[1].y),
-            hypot(p[0].x - p[2].x, p[0].y - p[2].y),
-            hypot(p[1].x - p[2].x, p[1].y - p[2].y)
-        });
-        double spread = max({
-            abs(function_value(p[0]) - function_value(p[1])),
-            abs(function_value(p[0]) - function_value(p[2]))
+            hypot(points[0].x - points[1].x, points[0].y - points[1].y),
+            hypot(points[0].x - points[2].x, points[0].y - points[2].y),
+            hypot(points[1].x - points[2].x, points[1].y - points[2].y)
         });
 
-        if (diameter < eps && spread < eps) break;
+        double difference = max(
+            abs(function_value(points[0]) - function_value(points[1])),
+            abs(function_value(points[0]) - function_value(points[2]))
+        );
 
-        Point center = {(p[0].x + p[1].x) / 2.0, (p[0].y + p[1].y) / 2.0};
-        Point reflected = {
-            center.x + (center.x - p[2].x),
-            center.y + (center.y - p[2].y)
+        if (diameter < eps && difference < eps) {
+            iterations = i;
+            break;
+        }
+
+        Point center = {
+            (points[0].x + points[1].x) / 2.0,
+            (points[0].y + points[1].y) / 2.0
         };
 
-        if (function_value(reflected) < function_value(p[0])) {
+        Point reflected = {
+            2.0 * center.x - points[2].x,
+            2.0 * center.y - points[2].y
+        };
+
+        double reflected_value = function_value(reflected);
+        double best_value = function_value(points[0]);
+        double middle_value = function_value(points[1]);
+        double worst_value = function_value(points[2]);
+
+        if (reflected_value < best_value) {
             Point expanded = {
                 center.x + 2.0 * (reflected.x - center.x),
                 center.y + 2.0 * (reflected.y - center.y)
             };
-            p[2] = function_value(expanded) < function_value(reflected) ? expanded : reflected;
-        } else if (function_value(reflected) < function_value(p[1])) {
-            p[2] = reflected;
+
+            if (function_value(expanded) < reflected_value) {
+                points[2] = expanded;
+            } else {
+                points[2] = reflected;
+            }
+        } else if (reflected_value < middle_value) {
+            points[2] = reflected;
         } else {
             Point contracted;
-            if (function_value(reflected) < function_value(p[2])) {
+
+            if (reflected_value < worst_value) {
                 contracted = {
                     center.x + 0.5 * (reflected.x - center.x),
                     center.y + 0.5 * (reflected.y - center.y)
                 };
+
+                if (function_value(contracted) <= reflected_value) {
+                    points[2] = contracted;
+                } else {
+                    points[1] = {
+                        points[0].x + 0.5 * (points[1].x - points[0].x),
+                        points[0].y + 0.5 * (points[1].y - points[0].y)
+                    };
+                    points[2] = {
+                        points[0].x + 0.5 * (points[2].x - points[0].x),
+                        points[0].y + 0.5 * (points[2].y - points[0].y)
+                    };
+                }
             } else {
                 contracted = {
-                    center.x + 0.5 * (p[2].x - center.x),
-                    center.y + 0.5 * (p[2].y - center.y)
+                    center.x + 0.5 * (points[2].x - center.x),
+                    center.y + 0.5 * (points[2].y - center.y)
                 };
-            }
 
-            if (function_value(contracted) < min(function_value(p[2]), function_value(reflected))) {
-                p[2] = contracted;
-            } else {
-                p[1] = {
-                    p[0].x + 0.5 * (p[1].x - p[0].x),
-                    p[0].y + 0.5 * (p[1].y - p[0].y)
-                };
-                p[2] = {
-                    p[0].x + 0.5 * (p[2].x - p[0].x),
-                    p[0].y + 0.5 * (p[2].y - p[0].y)
-                };
+                if (function_value(contracted) < worst_value) {
+                    points[2] = contracted;
+                } else {
+                    points[1] = {
+                        points[0].x + 0.5 * (points[1].x - points[0].x),
+                        points[0].y + 0.5 * (points[1].y - points[0].y)
+                    };
+                    points[2] = {
+                        points[0].x + 0.5 * (points[2].x - points[0].x),
+                        points[0].y + 0.5 * (points[2].y - points[0].y)
+                    };
+                }
             }
         }
+
+        iterations = i + 1;
     }
 
-    sort(p.begin(), p.end(), [](Point a, Point b) {
+    sort(points.begin(), points.end(), [](Point a, Point b) {
         return function_value(a) < function_value(b);
     });
-    csv << iteration << ',' << p[0].x << ',' << p[0].y << ',' << function_value(p[0]) << '\n';
-    csv.close();
+
+    save_iteration(file, iterations, points[0]);
+    file.close();
 
     auto end = chrono::high_resolution_clock::now();
-    double ms = chrono::duration<double, milli>(end - begin).count();
-    return {"Нелдер — Мид", p[0], function_value(p[0]), iteration, ms};
+    time_ms = chrono::duration<double, milli>(end - begin).count();
+
+    return points[0];
 }
 
 int main() {
-    cout << fixed << setprecision(8);
+    setlocale(LC_ALL, "Russian");
+    cout << fixed << setprecision(6);
+
     const double eps = 0.0001;
+    const double step = 0.5;
+
     vector<Point> starts = {
         {0.2, -0.6},
         {-0.2, 0.6},
@@ -215,24 +281,59 @@ int main() {
     };
 
     ofstream results("results.csv");
-    results << "method,parameter_set,start_x1,start_x2,iterations,time_ms,x1,x2,f\n";
+    results << "method,set,start_x,start_y,iterations,time_ms,x,y,function\n";
 
-    for (int i = 0; i < (int)starts.size(); ++i) {
+    cout << "Лабораторная работа №2. Вариант №15\n";
+    cout << "Точность: " << eps << "\n\n";
+
+    for (int i = 0; i < static_cast<int>(starts.size()); ++i) {
+        int iterations = 0;
+        double time_ms = 0.0;
+        Point minimum;
+
         string prefix = "set_" + to_string(i + 1) + "_";
-        Result a = coordinate_descent(starts[i], eps, prefix + "coordinate.csv");
-        Result b = gauss_seidel(starts[i], eps, prefix + "gauss_seidel.csv");
-        Result c = nelder_mead(starts[i], eps, 0.5, prefix + "nelder_mead.csv");
-        vector<Result> all = {a, b, c};
 
-        for (const Result& r : all) {
-            results << r.method << ',' << i + 1 << ',' << starts[i].x << ',' << starts[i].y << ','
-                << r.iterations << ',' << r.time_ms << ',' << r.point.x << ',' << r.point.y << ',' << r.value << '\n';
-            cout << r.method << " | набор " << i + 1 << " | x = (" << r.point.x << ", " << r.point.y
-                << ") | f(x) = " << r.value << " | итерации: " << r.iterations << '\n';
-        }
+        minimum = coordinate_descent(starts[i], eps, iterations, time_ms, prefix + "coordinate.csv");
+        results << "Покоординатный спуск," << i + 1 << ','
+                << starts[i].x << ',' << starts[i].y << ','
+                << iterations << ',' << time_ms << ','
+                << minimum.x << ',' << minimum.y << ','
+                << function_value(minimum) << '\n';
+
+        cout << "Покоординатный спуск, набор " << i + 1
+             << ": x = (" << minimum.x << "; " << minimum.y << ")"
+             << ", f(x,y) = " << function_value(minimum)
+             << ", итераций: " << iterations << '\n';
+
+        minimum = gauss_seidel(starts[i], eps, iterations, time_ms, prefix + "gauss_seidel.csv");
+        results << "Гаусса — Зейделя," << i + 1 << ','
+                << starts[i].x << ',' << starts[i].y << ','
+                << iterations << ',' << time_ms << ','
+                << minimum.x << ',' << minimum.y << ','
+                << function_value(minimum) << '\n';
+
+        cout << "Гаусса — Зейделя, набор " << i + 1
+             << ": x = (" << minimum.x << "; " << minimum.y << ")"
+             << ", f(x,y) = " << function_value(minimum)
+             << ", итераций: " << iterations << '\n';
+
+        minimum = nelder_mead(starts[i], eps, step, iterations, time_ms, prefix + "nelder_mead.csv");
+        results << "Нелдера — Мида," << i + 1 << ','
+                << starts[i].x << ',' << starts[i].y << ','
+                << iterations << ',' << time_ms << ','
+                << minimum.x << ',' << minimum.y << ','
+                << function_value(minimum) << '\n';
+
+        cout << "Нелдера — Мида, набор " << i + 1
+             << ": x = (" << minimum.x << "; " << minimum.y << ")"
+             << ", f(x,y) = " << function_value(minimum)
+             << ", итераций: " << iterations << "\n\n";
     }
 
     results.close();
-    cout << "\nТаблица результатов сохранена в results.csv. Таблицы итераций сохранены в отдельных CSV-файлах.\n";
+
+    cout << "Таблица результатов сохранена в results.csv.\n";
+    cout << "Таблицы итераций сохранены в отдельных CSV-файлах.\n";
+
     return 0;
 }
