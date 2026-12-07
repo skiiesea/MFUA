@@ -18,7 +18,7 @@ inline double function_value(Point point) {
 }
 
 inline double golden_section(Point point, int coordinate, double left, double right, double eps) {
-    double ratio = (sqrt(5.0) - 1) / 2;
+    double ratio = (std::sqrt(5.0) - 1) / 2;
     double a = left;
     double b = right;
     double c = b - ratio * (b - a);
@@ -96,7 +96,7 @@ inline Point coordinate_descent(Point start, double eps, int& iterations, std::s
         iterations = i + 1;
         save_iteration(file, iterations, current);
 
-        if (sqrt((current.x - old.x) * (current.x - old.x)
+        if (std::sqrt((current.x - old.x) * (current.x - old.x)
             + (current.y - old.y) * (current.y - old.y)) < eps) {
             break;
         }
@@ -123,7 +123,7 @@ inline Point gauss_seidel(Point start, double eps, int& iterations, std::string 
         iterations = i + 1;
         save_iteration(file, iterations, current);
 
-        if (sqrt((current.x - old.x) * (current.x - old.x)
+        if (std::sqrt((current.x - old.x) * (current.x - old.x)
             + (current.y - old.y) * (current.y - old.y)) < eps) {
             break;
         }
@@ -152,17 +152,17 @@ inline Point nelder_mead(Point start, double eps, double step, int& iterations, 
         save_iteration(file, i, points[0]);
 
         double size = std::max({
-            sqrt((points[0].x - points[1].x) * (points[0].x - points[1].x)
+            std::sqrt((points[0].x - points[1].x) * (points[0].x - points[1].x)
                 + (points[0].y - points[1].y) * (points[0].y - points[1].y)),
-            sqrt((points[0].x - points[2].x) * (points[0].x - points[2].x)
+            std::sqrt((points[0].x - points[2].x) * (points[0].x - points[2].x)
                 + (points[0].y - points[2].y) * (points[0].y - points[2].y)),
-            sqrt((points[1].x - points[2].x) * (points[1].x - points[2].x)
+            std::sqrt((points[1].x - points[2].x) * (points[1].x - points[2].x)
                 + (points[1].y - points[2].y) * (points[1].y - points[2].y))
         });
 
         double difference = std::max(
-            fabs(function_value(points[0]) - function_value(points[1])),
-            fabs(function_value(points[0]) - function_value(points[2]))
+            std::fabs(function_value(points[0]) - function_value(points[1])),
+            std::fabs(function_value(points[0]) - function_value(points[2]))
         );
 
         if (size < eps && difference < eps) {
