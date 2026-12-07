@@ -6,7 +6,7 @@ import numpy as np
 
 os.makedirs("graphs", exist_ok=True)
 
-for file_name in glob.glob("set_*_*.csv"):
+for file_name in glob.glob(os.path.join("results", "set_*_*.csv")):
     with open(file_name, encoding="utf-8") as file:
         rows = list(csv.DictReader(file))
     if not rows:
