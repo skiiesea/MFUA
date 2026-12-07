@@ -194,18 +194,32 @@ inline Point nelder_mead(Point start, double eps, double step, int& iterations, 
         } else if (function_value(reflected) < function_value(points[1])) {
             points[2] = reflected;
         } else {
-            Point contracted = {
-                center.x + 0.5 * (points[2].x - center.x),
-                center.y + 0.5 * (points[2].y - center.y)
-            };
+            Point contracted;
 
-            if (function_value(contracted) < function_value(points[2])) {
-                points[2] = contracted;
+            if (function_value(reflected) < function_value(points[2])) {
+                contracted.x = center.x + 0.5 * (reflected.x - center.x);
+                contracted.y = center.y + 0.5 * (reflected.y - center.y);
+
+                if (function_value(contracted) <= function_value(reflected)) {
+                    points[2] = contracted;
+                } else {
+                    points[1].x = points[0].x + 0.5 * (points[1].x - points[0].x);
+                    points[1].y = points[0].y + 0.5 * (points[1].y - points[0].y);
+                    points[2].x = points[0].x + 0.5 * (points[2].x - points[0].x);
+                    points[2].y = points[0].y + 0.5 * (points[2].y - points[0].y);
+                }
             } else {
-                points[1].x = points[0].x + 0.5 * (points[1].x - points[0].x);
-                points[1].y = points[0].y + 0.5 * (points[1].y - points[0].y);
-                points[2].x = points[0].x + 0.5 * (points[2].x - points[0].x);
-                points[2].y = points[0].y + 0.5 * (points[2].y - points[0].y);
+                contracted.x = center.x + 0.5 * (points[2].x - center.x);
+                contracted.y = center.y + 0.5 * (points[2].y - center.y);
+
+                if (function_value(contracted) < function_value(points[2])) {
+                    points[2] = contracted;
+                } else {
+                    points[1].x = points[0].x + 0.5 * (points[1].x - points[0].x);
+                    points[1].y = points[0].y + 0.5 * (points[1].y - points[0].y);
+                    points[2].x = points[0].x + 0.5 * (points[2].x - points[0].x);
+                    points[2].y = points[0].y + 0.5 * (points[2].y - points[0].y);
+                }
             }
         }
 
