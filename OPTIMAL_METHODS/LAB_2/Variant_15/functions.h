@@ -1,5 +1,4 @@
-#ifndef FUNCTIONS_H
-#define FUNCTIONS_H
+#pragma once
 
 #include <string>
 
@@ -9,11 +8,8 @@ struct Point {
 };
 
 double function_value(Point point);
-
 double golden_section(Point point, int coordinate, double left, double right, double eps);
 
 Point coordinate_descent(Point start, double eps, int& iterations, std::string file_name);
 Point gauss_seidel(Point start, double eps, int& iterations, std::string file_name);
 Point nelder_mead(Point start, double eps, double step, int& iterations, std::string file_name);
-
-#endif
