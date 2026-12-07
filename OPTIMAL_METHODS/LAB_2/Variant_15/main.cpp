@@ -25,8 +25,8 @@ int main() {
     results << "method,set,x_start,y_start,iterations,time_ms,x,y,f\n";
 
     cout << fixed << setprecision(6);
-    cout << "Лабораторная работа №2. Вариант №15\n";
-    cout << "Точность: " << eps << "\n\n";
+    cout << "Laboratory work No. 2. Variant No. 15\n";
+    cout << "Accuracy: " << eps << "\n\n";
 
     for (int i = 0; i < 5; i++) {
         int iterations = 0;
@@ -39,48 +39,48 @@ int main() {
         auto finish_time = chrono::steady_clock::now();
         time_ms = chrono::duration<double, milli>(finish_time - start_time).count();
 
-        results << "Покоординатный спуск," << i + 1 << ","
+        results << "Coordinate descent," << i + 1 << ","
             << starts[i].x << "," << starts[i].y << ","
             << iterations << "," << time_ms << ","
             << minimum.x << "," << minimum.y << "," << function_value(minimum) << "\n";
 
-        cout << "Покоординатный спуск, набор " << i + 1 << "\n";
-        cout << "Точка: (" << minimum.x << "; " << minimum.y << ")\n";
-        cout << "Значение функции: " << function_value(minimum) << "\n";
-        cout << "Итераций: " << iterations << "\n";
-        cout << "Время: " << time_ms << " мс\n\n";
+        cout << "Coordinate descent, set " << i + 1 << "\n";
+        cout << "Point: (" << minimum.x << "; " << minimum.y << ")\n";
+        cout << "Function value: " << function_value(minimum) << "\n";
+        cout << "Iterations: " << iterations << "\n";
+        cout << "Time: " << time_ms << " ms\n\n";
 
         start_time = chrono::steady_clock::now();
         minimum = gauss_seidel(starts[i], eps, iterations, name + "gauss_seidel.csv");
         finish_time = chrono::steady_clock::now();
         time_ms = chrono::duration<double, milli>(finish_time - start_time).count();
 
-        results << "Гаусса — Зейделя," << i + 1 << ","
+        results << "Gauss-Seidel," << i + 1 << ","
             << starts[i].x << "," << starts[i].y << ","
             << iterations << "," << time_ms << ","
             << minimum.x << "," << minimum.y << "," << function_value(minimum) << "\n";
 
-        cout << "Метод Гаусса — Зейделя, набор " << i + 1 << "\n";
-        cout << "Точка: (" << minimum.x << "; " << minimum.y << ")\n";
-        cout << "Значение функции: " << function_value(minimum) << "\n";
-        cout << "Итераций: " << iterations << "\n";
-        cout << "Время: " << time_ms << " мс\n\n";
+        cout << "Method Gauss-Seidel, set " << i + 1 << "\n";
+        cout << "Point: (" << minimum.x << "; " << minimum.y << ")\n";
+        cout << "Function value: " << function_value(minimum) << "\n";
+        cout << "Iterations: " << iterations << "\n";
+        cout << "Time: " << time_ms << " ms\n\n";
 
         start_time = chrono::steady_clock::now();
         minimum = nelder_mead(starts[i], eps, step, iterations, name + "nelder_mead.csv");
         finish_time = chrono::steady_clock::now();
         time_ms = chrono::duration<double, milli>(finish_time - start_time).count();
 
-        results << "Нелдера — Мида," << i + 1 << ","
+        results << "Nelder-Mead," << i + 1 << ","
             << starts[i].x << "," << starts[i].y << ","
             << iterations << "," << time_ms << ","
             << minimum.x << "," << minimum.y << "," << function_value(minimum) << "\n";
 
-        cout << "Метод Нелдера — Мида, набор " << i + 1 << "\n";
-        cout << "Точка: (" << minimum.x << "; " << minimum.y << ")\n";
-        cout << "Значение функции: " << function_value(minimum) << "\n";
-        cout << "Итераций: " << iterations << "\n";
-        cout << "Время: " << time_ms << " мс\n\n";
+        cout << "Method Nelder-Mead, set " << i + 1 << "\n";
+        cout << "Point: (" << minimum.x << "; " << minimum.y << ")\n";
+        cout << "Function value: " << function_value(minimum) << "\n";
+        cout << "Iterations: " << iterations << "\n";
+        cout << "Time: " << time_ms << " ms\n\n";
     }
 
     results.close();
