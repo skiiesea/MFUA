@@ -3,8 +3,6 @@
 
 #include "functions.h"
 
-#include <algorithm>
-#include <array>
 #include <cmath>
 #include <fstream>
 
@@ -19,20 +17,21 @@ inline double function_value(Point point) {
 
 inline double golden_section(Point point, int coordinate, double left, double right, double eps) {
     double ratio = (std::sqrt(5.0) - 1) / 2;
+
     double a = left;
     double b = right;
-    double c = b - ratio * (b - a);
-    double d = a + ratio * (b - a);
+    double x1 = b - ratio * (b - a);
+    double x2 = a + ratio * (b - a);
 
     Point p1 = point;
     Point p2 = point;
 
     if (coordinate == 0) {
-        p1.x = c;
-        p2.x = d;
+        p1.x = x1;
+        p2.x = x2;
     } else {
-        p1.y = c;
-        p2.y = d;
+        p1.y = x1;
+        p2.y = x2;
     }
 
     double f1 = function_value(p1);
@@ -40,32 +39,30 @@ inline double golden_section(Point point, int coordinate, double left, double ri
 
     while (b - a > eps) {
         if (f1 < f2) {
-            b = d;
-            d = c;
+            b = x2;
+            x2 = x1;
             f2 = f1;
-            c = b - ratio * (b - a);
+            x1 = b - ratio * (b - a);
+
             p1 = point;
-
             if (coordinate == 0) {
-                p1.x = c;
+                p1.x = x1;
             } else {
-                p1.y = c;
+                p1.y = x1;
             }
-
             f1 = function_value(p1);
         } else {
-            a = c;
-            c = d;
+            a = x1;
+            x1 = x2;
             f1 = f2;
-            d = a + ratio * (b - a);
+            x2 = a + ratio * (b - a);
+
             p2 = point;
-
             if (coordinate == 0) {
-                p2.x = d;
+                p2.x = x2;
             } else {
-                p2.y = d;
+                p2.y = x2;
             }
-
             f2 = function_value(p2);
         }
     }
@@ -74,11 +71,13 @@ inline double golden_section(Point point, int coordinate, double left, double ri
 }
 
 inline void save_iteration(std::ofstream& file, int number, Point point) {
-    file << number << "," << point.x << "," << point.y << "," << function_value(point) << "\n";
+    file << number << "," << point.x << "," << point.y << ","
+        << function_value(point) << "\n";
 }
 
 inline Point coordinate_descent(Point start, double eps, int& iterations, std::string file_name) {
     Point current = start;
+
     std::ofstream file(file_name);
     file << "iteration,x1,x2,f\n";
     save_iteration(file, 0, current);
@@ -87,7 +86,7 @@ inline Point coordinate_descent(Point start, double eps, int& iterations, std::s
 
     for (int i = 0; i < 10000; i++) {
         Point old = current;
-        Point next = old;
+        Point next = current;
 
         next.x = golden_section(old, 0, old.x - 0.5, old.x + 0.5, eps / 10);
         next.y = golden_section(old, 1, old.y - 0.5, old.y + 0.5, eps / 10);
@@ -96,8 +95,10 @@ inline Point coordinate_descent(Point start, double eps, int& iterations, std::s
         iterations = i + 1;
         save_iteration(file, iterations, current);
 
-        if (std::sqrt((current.x - old.x) * (current.x - old.x)
-            + (current.y - old.y) * (current.y - old.y)) < eps) {
+        double dx = current.x - old.x;
+        double dy = current.y - old.y;
+
+        if (std::sqrt(dx * dx + dy * dy) < eps) {
             break;
         }
     }
@@ -108,6 +109,7 @@ inline Point coordinate_descent(Point start, double eps, int& iterations, std::s
 
 inline Point gauss_seidel(Point start, double eps, int& iterations, std::string file_name) {
     Point current = start;
+
     std::ofstream file(file_name);
     file << "iteration,x1,x2,f\n";
     save_iteration(file, 0, current);
@@ -123,8 +125,10 @@ inline Point gauss_seidel(Point start, double eps, int& iterations, std::string 
         iterations = i + 1;
         save_iteration(file, iterations, current);
 
-        if (std::sqrt((current.x - old.x) * (current.x - old.x)
-            + (current.y - old.y) * (current.y - old.y)) < eps) {
+        double dx = current.x - old.x;
+        double dy = current.y - old.y;
+
+        if (std::sqrt(dx * dx + dy * dy) < eps) {
             break;
         }
     }
@@ -134,73 +138,104 @@ inline Point gauss_seidel(Point start, double eps, int& iterations, std::string 
 }
 
 inline Point nelder_mead(Point start, double eps, double step, int& iterations, std::string file_name) {
-    std::array<Point, 3> points = {{
-        {start.x, start.y},
-        {start.x + step, start.y},
-        {start.x, start.y + step}
-    }};
+    Point points[3];
+
+    points[0] = start;
+    points[1].x = start.x + step;
+    points[1].y = start.y;
+    points[2].x = start.x;
+    points[2].y = start.y + step;
 
     std::ofstream file(file_name);
     file << "iteration,x1,x2,f\n";
+
     iterations = 0;
 
     for (int i = 0; i < 10000; i++) {
-        std::sort(points.begin(), points.end(), [](Point a, Point b) {
-            return function_value(a) < function_value(b);
-        });
+        if (function_value(points[0]) > function_value(points[1])) {
+            Point temp = points[0];
+            points[0] = points[1];
+            points[1] = temp;
+        }
+
+        if (function_value(points[1]) > function_value(points[2])) {
+            Point temp = points[1];
+            points[1] = points[2];
+            points[2] = temp;
+        }
+
+        if (function_value(points[0]) > function_value(points[1])) {
+            Point temp = points[0];
+            points[0] = points[1];
+            points[1] = temp;
+        }
 
         save_iteration(file, i, points[0]);
 
-        double size = std::max({
-            std::sqrt((points[0].x - points[1].x) * (points[0].x - points[1].x)
-                + (points[0].y - points[1].y) * (points[0].y - points[1].y)),
-            std::sqrt((points[0].x - points[2].x) * (points[0].x - points[2].x)
-                + (points[0].y - points[2].y) * (points[0].y - points[2].y)),
-            std::sqrt((points[1].x - points[2].x) * (points[1].x - points[2].x)
-                + (points[1].y - points[2].y) * (points[1].y - points[2].y))
-        });
+        double d01 = std::sqrt(
+            (points[0].x - points[1].x) * (points[0].x - points[1].x)
+            + (points[0].y - points[1].y) * (points[0].y - points[1].y));
 
-        double difference = std::max(
-            std::fabs(function_value(points[0]) - function_value(points[1])),
-            std::fabs(function_value(points[0]) - function_value(points[2]))
-        );
+        double d02 = std::sqrt(
+            (points[0].x - points[2].x) * (points[0].x - points[2].x)
+            + (points[0].y - points[2].y) * (points[0].y - points[2].y));
+
+        double d12 = std::sqrt(
+            (points[1].x - points[2].x) * (points[1].x - points[2].x)
+            + (points[1].y - points[2].y) * (points[1].y - points[2].y));
+
+        double size = d01;
+        if (d02 > size) {
+            size = d02;
+        }
+        if (d12 > size) {
+            size = d12;
+        }
+
+        double f0 = function_value(points[0]);
+        double f1 = function_value(points[1]);
+        double f2 = function_value(points[2]);
+
+        double difference = std::fabs(f0 - f1);
+        if (std::fabs(f0 - f2) > difference) {
+            difference = std::fabs(f0 - f2);
+        }
 
         if (size < eps && difference < eps) {
             iterations = i;
             break;
         }
 
-        Point center = {
-            (points[0].x + points[1].x) / 2,
-            (points[0].y + points[1].y) / 2
-        };
+        Point center;
+        center.x = (points[0].x + points[1].x) / 2;
+        center.y = (points[0].y + points[1].y) / 2;
 
-        Point reflected = {
-            2 * center.x - points[2].x,
-            2 * center.y - points[2].y
-        };
+        Point reflected;
+        reflected.x = 2 * center.x - points[2].x;
+        reflected.y = 2 * center.y - points[2].y;
 
-        if (function_value(reflected) < function_value(points[0])) {
-            Point expanded = {
-                center.x + 2 * (reflected.x - center.x),
-                center.y + 2 * (reflected.y - center.y)
-            };
+        double reflected_value = function_value(reflected);
 
-            if (function_value(expanded) < function_value(reflected)) {
+        if (reflected_value < f0) {
+            Point expanded;
+            expanded.x = center.x + 2 * (reflected.x - center.x);
+            expanded.y = center.y + 2 * (reflected.y - center.y);
+
+            if (function_value(expanded) < reflected_value) {
                 points[2] = expanded;
             } else {
                 points[2] = reflected;
             }
-        } else if (function_value(reflected) < function_value(points[1])) {
+        } else if (reflected_value < f1) {
             points[2] = reflected;
         } else {
             Point contracted;
 
-            if (function_value(reflected) < function_value(points[2])) {
+            if (reflected_value < f2) {
                 contracted.x = center.x + 0.5 * (reflected.x - center.x);
                 contracted.y = center.y + 0.5 * (reflected.y - center.y);
 
-                if (function_value(contracted) <= function_value(reflected)) {
+                if (function_value(contracted) <= reflected_value) {
                     points[2] = contracted;
                 } else {
                     points[1].x = points[0].x + 0.5 * (points[1].x - points[0].x);
@@ -212,7 +247,7 @@ inline Point nelder_mead(Point start, double eps, double step, int& iterations, 
                 contracted.x = center.x + 0.5 * (points[2].x - center.x);
                 contracted.y = center.y + 0.5 * (points[2].y - center.y);
 
-                if (function_value(contracted) < function_value(points[2])) {
+                if (function_value(contracted) < f2) {
                     points[2] = contracted;
                 } else {
                     points[1].x = points[0].x + 0.5 * (points[1].x - points[0].x);
@@ -226,9 +261,21 @@ inline Point nelder_mead(Point start, double eps, double step, int& iterations, 
         iterations = i + 1;
     }
 
-    std::sort(points.begin(), points.end(), [](Point a, Point b) {
-        return function_value(a) < function_value(b);
-    });
+    if (function_value(points[0]) > function_value(points[1])) {
+        Point temp = points[0];
+        points[0] = points[1];
+        points[1] = temp;
+    }
+    if (function_value(points[1]) > function_value(points[2])) {
+        Point temp = points[1];
+        points[1] = points[2];
+        points[2] = temp;
+    }
+    if (function_value(points[0]) > function_value(points[1])) {
+        Point temp = points[0];
+        points[0] = points[1];
+        points[1] = temp;
+    }
 
     save_iteration(file, iterations, points[0]);
     file.close();
