@@ -74,8 +74,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_drink_from_pond()
 		elif event.is_action_pressed("build_campfire"):
 			_place_campfire()
-		elif event.is_action_pressed("rest_at_campfire"):
-			_show_notification("LOOK AT A CAMPFIRE AND PRESS E TO REST")
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
