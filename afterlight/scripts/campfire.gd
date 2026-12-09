@@ -8,5 +8,7 @@ func _ready() -> void:
 
 
 func interact(player: Node) -> void:
-	if player.has_method("show_notification"):
+	if player.has_method("rest_at_campfire"):
+		player.rest_at_campfire()
+	elif player.has_method("show_notification"):
 		player.show_notification("CAMPFIRE IS READY")
