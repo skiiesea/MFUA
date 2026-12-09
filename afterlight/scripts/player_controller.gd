@@ -81,7 +81,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	var previous_time := time_of_day
 	time_of_day = fposmod(time_of_day + delta * 0.05, 24.0)
+	if time_of_day < previous_time:
+		day_number += 1
 	var world := get_parent()
 	if world != null and world.has_method("apply_time_of_day"):
 		world.apply_time_of_day(time_of_day)
