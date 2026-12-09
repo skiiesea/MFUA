@@ -1,7 +1,7 @@
 extends CharacterBody3D
 
 const SAVE_PATH: String = "user://afterlight_save.cfg"
-const SAVE_VERSION: int = 2
+const SAVE_VERSION: int = 3
 const POND_POSITION: Vector2 = Vector2(22.0, -23.0)
 const POND_DRINK_DISTANCE: float = 8.5
 
@@ -30,6 +30,8 @@ var health: float = 100.0
 var hunger: float = 100.0
 var thirst: float = 100.0
 var stamina: float = 100.0
+var day_number: int = 1
+var time_of_day: float = 18.0
 
 var prompt_label: Label
 var inventory_label: Label
@@ -72,11 +74,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			_drink_from_pond()
 		elif event.is_action_pressed("build_campfire"):
 			_place_campfire()
+		elif event.is_action_pressed("rest_at_campfire"):
+			_show_notification("LOOK AT A CAMPFIRE AND PRESS E TO REST")
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _process(delta: float) -> void:
+	time_of_day = fposmod(time_of_day + delta * 0.05, 24.0)
+	var world := get_parent()
+	if world != null and world.has_method("apply_time_of_day"):
+		world.apply_time_of_day(time_of_day)
 	_update_interaction_prompt()
 
 	if notification_time > 0.0:
@@ -159,6 +167,28 @@ func add_resource(resource_id: String, amount: int, pickup_id: String = "") -> v
 
 	_update_inventory_hud()
 	_show_notification("+%d %s" % [amount, resource_id.to_upper()])
+
+
+func rest_at_campfire() -> bool:
+	if time_of_day >= 6.0 and time_of_day < 20.0:
+		_show_notification("IT IS TOO EARLY TO REST")
+		return false
+	if hunger < 18.0 or thirst < 22.0:
+		_show_notification("NOT ENOUGH FOOD OR WATER TO REST")
+		return false
+
+	hunger = maxf(0.0, hunger - 18.0)
+	thirst = maxf(0.0, thirst - 22.0)
+	stamina = 100.0
+	health = minf(100.0, health + 10.0)
+	day_number += 1
+	time_of_day = 6.0
+	var world := get_parent()
+	if world != null and world.has_method("apply_time_of_day"):
+		world.apply_time_of_day(time_of_day)
+	_update_survival_hud()
+	_show_notification("RESTED UNTIL MORNING  |  DAY %02d" % day_number)
+	return true
 
 
 func _consume_berries() -> void:
@@ -258,6 +288,8 @@ func save_game() -> bool:
 	config.set_value("player", "hunger", hunger)
 	config.set_value("player", "thirst", thirst)
 	config.set_value("player", "stamina", stamina)
+	config.set_value("world", "day_number", day_number)
+	config.set_value("world", "time_of_day", time_of_day)
 	config.set_value("world", "collected_pickups", collected_pickups)
 	config.set_value("world", "placed_campfires", placed_campfires)
 
@@ -304,6 +336,8 @@ func load_game(show_message: bool = true) -> bool:
 	hunger = clampf(float(config.get_value("player", "hunger", hunger)), 0.0, 100.0)
 	thirst = clampf(float(config.get_value("player", "thirst", thirst)), 0.0, 100.0)
 	stamina = clampf(float(config.get_value("player", "stamina", stamina)), 0.0, 100.0)
+	day_number = maxi(1, int(config.get_value("world", "day_number", 1)))
+	time_of_day = clampf(float(config.get_value("world", "time_of_day", 18.0)), 0.0, 23.999)
 
 	collected_pickups.clear()
 	var saved_pickups: Variant = config.get_value("world", "collected_pickups", [])
@@ -323,6 +357,9 @@ func load_game(show_message: bool = true) -> bool:
 
 	_update_inventory_hud()
 	_update_survival_hud()
+	var world := get_parent()
+	if world != null and world.has_method("apply_time_of_day"):
+		world.apply_time_of_day(time_of_day)
 	if show_message:
 		_show_notification("GAME LOADED")
 	return true
@@ -343,7 +380,10 @@ func _update_survival_hud() -> void:
 	if not is_instance_valid(survival_label):
 		return
 
-	survival_label.text = "HP %03d   FOOD %03d   WATER %03d   STAMINA %03d" % [
+	var hour := int(floor(time_of_day))
+	var minute := int(floor((time_of_day - float(hour)) * 60.0))
+	survival_label.text = "DAY %02d  %02d:%02d\nHP %03d   FOOD %03d   WATER %03d   STAMINA %03d" % [
+		day_number, hour, minute,
 		int(roundf(health)),
 		int(roundf(hunger)),
 		int(roundf(thirst)),
@@ -405,8 +445,8 @@ func _create_hud() -> void:
 	survival_label.anchor_right = 1.0
 	survival_label.offset_left = -430.0
 	survival_label.offset_right = -24.0
-	survival_label.offset_top = 22.0
-	survival_label.offset_bottom = 48.0
+	survival_label.offset_top = 18.0
+	survival_label.offset_bottom = 62.0
 	survival_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	survival_label.add_theme_font_size_override("font_size", 15)
 	survival_label.add_theme_color_override("font_color", Color(0.88, 0.89, 0.81))
