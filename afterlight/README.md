@@ -29,7 +29,10 @@ The current Godot branch contains:
 - Drinking is available near the pond.
 - F5 saves player position, view direction, inventory, survival values and collected pickup IDs.
 - F9 loads the saved state and removes already collected pickups after the world is created.
-- Versioned ConfigFile save format (version 2), with backward loading support for version 1 saves.
+- Versioned ConfigFile save format (version 3), with backward loading support for older saves.
+- A lightweight in-game clock with a day counter and low-cost sunrise/daylight/night lighting changes.
+- Rest at a placed campfire at night with food and water costs, stamina recovery and a small health recovery.
+- Day number and time of day are saved and restored.
 
 The environment still uses built-in Godot meshes and materials. There are no external asset packs or high-resolution textures.
 
@@ -52,6 +55,7 @@ The environment still uses built-in Godot meshes and materials. There are no ext
 | Eat one berry | 1 |
 | Drink near the pond | 2 |
 | Craft and place campfire (3 wood + 2 stone) | C |
+| Rest at a targeted campfire (night only) | E |
 | Save | F5 |
 | Load | F9 |
 | Release mouse | Esc |
@@ -74,4 +78,4 @@ The export embeds the project data into the executable. Runtime graphics, contro
 
 ## Next systems
 
-Crafting recipes, campfire placement, building, weather, day/night, audio, radio story events and expanded research sites remain future work.
+Further crafting recipes, modular building, weather, audio, radio story events and expanded research sites remain future work. The new rest/day-night work is awaiting automated validation; target-PC graphics and 30 FPS performance are still unverified.
