@@ -57,6 +57,19 @@ func _run_smoke_test() -> void:
 		return
 	if not _check(first_player.placed_campfires.size() == 1, "Campfire position was not recorded."):
 		return
+	first_player.time_of_day = 22.0
+	first_player.day_number = 1
+	first_player.hunger = 70.0
+	first_player.thirst = 70.0
+	first_player.stamina = 35.0
+	if not _check(first_player.rest_at_campfire(), "Night rest should succeed at a campfire."):
+		return
+	if not _check(first_player.day_number == 2 and is_equal_approx(first_player.time_of_day, 6.0), "Rest did not advance to the next morning."):
+		return
+	if not _check(is_equal_approx(first_player.hunger, 52.0) and is_equal_approx(first_player.thirst, 48.0), "Rest did not apply the food and water costs."):
+		return
+	if not _check(is_equal_approx(first_player.stamina, 100.0), "Rest did not restore stamina."):
+		return
 	if not _check(first_player.save_game(), "Save file could not be written."):
 		return
 
@@ -78,6 +91,10 @@ func _run_smoke_test() -> void:
 	if not _check(int(second_player.inventory["stone"]) == 0, "Stone inventory was not restored from save."):
 		return
 	if not _check(second_player.placed_campfires.size() == 1, "Placed campfire position was not restored."):
+		return
+	if not _check(second_player.day_number == 2 and is_equal_approx(second_player.time_of_day, 6.0), "Day and time were not restored."):
+		return
+	if not _check(is_equal_approx(second_player.hunger, 52.0) and is_equal_approx(second_player.thirst, 48.0), "Rest survival costs were not restored."):
 		return
 	if not _check(second_world.get_node_or_null("Campfire_01") != null, "Placed campfire was not recreated after loading."):
 		return
