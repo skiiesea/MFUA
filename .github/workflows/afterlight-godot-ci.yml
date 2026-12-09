@@ -5,6 +5,7 @@ on:
     branches:
       - codex/afterlight-godot
       - codex/afterlight-godot-campfire
+      - codex/afterlight-godot-night-cycle
     paths:
       - "afterlight/**"
       - ".github/workflows/afterlight-godot-ci.yml"
