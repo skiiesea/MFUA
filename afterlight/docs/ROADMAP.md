@@ -22,14 +22,14 @@
 - [x] Add a low-cost emissive flame, one shadowless point light and an interaction prompt.
 - [x] Save and restore placed campfire positions.
 - [x] Test insufficient-material rejection and exact resource consumption on successful placement.
-- [ ] Add a rest interaction and balance its survival costs.
+- [x] Add night-only rest at a targeted campfire with hunger/thirst costs and stamina recovery (CI verification pending).
 
 ## World systems
 
-- [ ] Day/night cycle with low-cost lighting changes.
+- [x] Add a lightweight day/night clock and low-cost lighting changes (CI verification pending).
 - [ ] Weather states and restrained rain/fog effects.
 - [ ] Audio ambience, footsteps and interaction sounds.
-- [ ] Versioned save migration as new systems are added.
+- [x] Save day number and time in version 3 while retaining older-save defaults (CI verification pending).
 
 ## Story and expansion
 
@@ -45,3 +45,11 @@
 - Scene/save smoke test passed: berry pickup, inventory persistence and collected-pickup restoration.
 - Windows x64 export, artifact upload and preview release passed.
 - Target-PC graphics, controls and 30 FPS performance are still unverified.
+
+
+## Next validation pass
+
+- [ ] Run Godot 4.3 import and expanded rest/save smoke test on the night-cycle branch.
+- [ ] Export Windows x64 after the expanded smoke test passes.
+- [ ] Verify night lighting and campfire rest visually on the target PC.
+- [ ] Record average and lowest FPS at 1280x720.
