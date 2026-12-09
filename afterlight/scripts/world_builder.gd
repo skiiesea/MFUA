@@ -9,6 +9,8 @@ var station_roof_material: StandardMaterial3D
 var window_material: StandardMaterial3D
 var trunk_material: StandardMaterial3D
 var rock_material: StandardMaterial3D
+var world_environment_data: Environment
+var sun_light: DirectionalLight3D
 
 
 func _ready() -> void:
@@ -44,6 +46,7 @@ func _make_material(color: Color, roughness: float = 0.92) -> StandardMaterial3D
 
 func _create_environment() -> void:
 	var environment := Environment.new()
+	world_environment_data = environment
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color(0.34, 0.48, 0.52)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -58,12 +61,28 @@ func _create_environment() -> void:
 	add_child(world_environment)
 
 	var sun := DirectionalLight3D.new()
+	sun_light = sun
 	sun.name = "LateAfternoonSun"
 	sun.rotation = Vector3(deg_to_rad(-38.0), deg_to_rad(-28.0), 0.0)
 	sun.light_color = Color(1.0, 0.86, 0.69)
 	sun.light_energy = 1.15
 	sun.shadow_enabled = true
 	add_child(sun)
+
+
+func apply_time_of_day(hour: float) -> void:
+	if world_environment_data == null or sun_light == null:
+		return
+	var daylight := clampf(sinf((hour - 6.0) / 12.0 * PI), 0.0, 1.0)
+	var night_background := Color(0.025, 0.045, 0.075)
+	var day_background := Color(0.34, 0.48, 0.52)
+	world_environment_data.background_color = night_background.lerp(day_background, daylight)
+	world_environment_data.ambient_light_color = Color(0.12, 0.17, 0.25).lerp(Color(0.57, 0.64, 0.62), daylight)
+	world_environment_data.ambient_light_energy = lerpf(0.16, 0.72, daylight)
+	world_environment_data.fog_light_color = Color(0.055, 0.08, 0.12).lerp(Color(0.48, 0.59, 0.58), daylight)
+	sun_light.rotation.x = deg_to_rad(-maxf(2.0, daylight * 65.0))
+	sun_light.light_color = Color(0.28, 0.38, 0.62).lerp(Color(1.0, 0.86, 0.69), daylight)
+	sun_light.light_energy = lerpf(0.035, 1.15, daylight)
 
 
 func _create_ground() -> void:
