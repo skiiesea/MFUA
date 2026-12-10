@@ -172,6 +172,13 @@ Result TspSolver::run_genetic(int population_size,int generations){
         population=std::move(next_population);
         values=std::move(next_values);
     }
+    for(int i=0;i<population_size;i++){
+        if(values[i]<result.distance){
+            result.distance=values[i];
+            result.route=population[i];
+        }
+    }
+    result.history.push_back({generations,result.distance});
     auto finish=std::chrono::steady_clock::now();
     result.iterations=generations;
     result.time_ms=std::chrono::duration_cast<std::chrono::milliseconds>(finish-start).count();
