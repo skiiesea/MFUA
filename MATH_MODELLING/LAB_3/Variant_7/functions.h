@@ -1,5 +1,4 @@
 #pragma once
-#include <iostream>
 #include <fstream>
 #include <string>
 #include <cmath>
@@ -90,11 +89,6 @@ void foo1() {
     double derivative=a1-2*a2*x0;
     double elasticity=derivative*x0/y;
     double xmax=a1/(2*a2);
-    std::cout<<std::fixed<<std::setprecision(6);
-    std::cout<<"y(x0) = "<<y<<std::endl;
-    std::cout<<"Derivative = "<<derivative<<std::endl;
-    std::cout<<"Elasticity = "<<elasticity<<std::endl;
-    std::cout<<"Maximum at x = "<<xmax<<std::endl;
     std::ofstream out("results.txt",std::ios::app);
     out<<std::fixed<<std::setprecision(6);
     out<<"TASK 1\n";
@@ -128,13 +122,6 @@ void foo2() {
     double marginalL=beta*x0/l0;
     double newL=l0*(1+getValue("labor_change_percent")/100);
     double newK=k0*pow(l0/newL,beta/alpha);
-    std::cout<<"Production = "<<x0<<std::endl;
-    std::cout<<"Capital elasticity = "<<alpha<<std::endl;
-    std::cout<<"Labor elasticity = "<<beta<<std::endl;
-    std::cout<<"Returns to scale = "<<alpha+beta<<std::endl;
-    std::cout<<"Marginal capital product = "<<marginalK<<std::endl;
-    std::cout<<"Marginal labor product = "<<marginalL<<std::endl;
-    std::cout<<"Capital after labor change = "<<newK<<std::endl;
     std::ofstream out("results.txt",std::ios::app);
     out<<std::fixed<<std::setprecision(6);
     out<<"TASK 2\n";
@@ -168,13 +155,6 @@ void foo3() {
     double newRevenue=p0*1.05*demand(p0*1.05);
     double price=(getValue("demand_a")-getValue("supply_a"))/(getValue("demand_b")+getValue("supply_b"));
     double quantity=demand(price);
-    std::cout<<"Demand = "<<d0<<std::endl;
-    std::cout<<"Supply = "<<s0<<std::endl;
-    std::cout<<"Demand elasticity = "<<ed<<std::endl;
-    std::cout<<"Supply elasticity = "<<es<<std::endl;
-    std::cout<<"Revenue = "<<revenue<<std::endl;
-    std::cout<<"Equilibrium price = "<<price<<std::endl;
-    std::cout<<"Equilibrium quantity = "<<quantity<<std::endl;
     std::ofstream out("results.txt",std::ios::app);
     out<<std::fixed<<std::setprecision(6);
     out<<"TASK 3\n";
@@ -221,12 +201,6 @@ void foo4() {
         }
     }
     double bestY=(income-p1*bestX)/p2;
-    std::cout<<"Optimal x1 = "<<x1<<std::endl;
-    std::cout<<"Optimal x2 = "<<x2<<std::endl;
-    std::cout<<"Maximum utility = "<<u<<std::endl;
-    std::cout<<"Numerical x1 = "<<bestX<<std::endl;
-    std::cout<<"Numerical x2 = "<<bestY<<std::endl;
-    std::cout<<"Numerical utility = "<<bestU<<std::endl;
     std::ofstream out("results.txt",std::ios::app);
     out<<std::fixed<<std::setprecision(6);
     out<<"TASK 4\n";
@@ -256,10 +230,6 @@ void foo5() {
     double g=getValue("torn_g");
     double h=getValue("torn_h");
     double k=getValue("torn_k");
-    std::cout<<"Elasticities at income 120:"<<std::endl;
-    std::cout<<"E1 = "<<e/(120+e)<<std::endl;
-    std::cout<<"E2 = "<<120*(f+g)/((120-f)*(120+g))<<std::endl;
-    std::cout<<"E3 = "<<1+120/(120-h)-120/(120+k)<<std::endl;
     std::ofstream out("results.txt",std::ios::app);
     out<<std::fixed<<std::setprecision(6);
     out<<"TASK 5\n";
