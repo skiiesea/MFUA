@@ -143,7 +143,7 @@ void task3(std::ofstream& out,const std::map<std::string,double>& data) {
     double p0=get(data,"p0"),d0=demand(p0,da,db),s0=supply(p0,sa,sb),ed=db*p0/d0,es=sb*p0/s0;
     double revenue=p0*d0,marginal=d0*(1-ed),pNew=p0*1.05;
     double newRevenue=pNew*demand(pNew,da,db),equilibrium=bisect(0,120,da,db,sa,sb);
-    out<<"TASK 3\n Demand at p0 = "<<d0<<"\n Supply at p0 = "<<s0<<"\n Demand elasticity = "<<ed<<"\n Supply elasticity = "<<es<<"\n Revenue = "<<revenue<<"\n Marginal revenue = "<<marginal<<"\n Revenue change after price +5% = "<<(newRevenue/revenue-1)*100<<"%\n Maximum revenue price = "<<da/(2*db)<<"\n Maximum revenue = "<<(da/(2*db))*(da/2)<<"\n Equilibrium price = "<<equilibrium<<"\n Equilibrium quantity = "<<demand(equilibrium,da,db)<<"\n\n";
+    double eqDemand=demand(equilibrium,da,db),eqSupply=supply(equilibrium,sa,sb);\n    double eqDemandElasticity=db*equilibrium/eqDemand,eqSupplyElasticity=sb*equilibrium/eqSupply;\n    out<<"TASK 3\\n Demand at p0 = "<<d0<<"\\n Supply at p0 = "<<s0<<"\\n Demand elasticity = "<<ed<<"\\n Supply elasticity = "<<es<<"\\n Revenue = "<<revenue<<"\\n Marginal revenue = "<<marginal<<"\\n Revenue change after price +5% = "<<(newRevenue/revenue-1)*100<<"%\\n Maximum revenue price = "<<da/(2*db)<<"\\n Maximum revenue = "<<(da/(2*db))*(da/2)<<"\\n Equilibrium price = "<<equilibrium<<"\\n Equilibrium quantity = "<<eqDemand<<"\\n Equilibrium demand elasticity = "<<eqDemandElasticity<<"\\n Equilibrium supply elasticity = "<<eqSupplyElasticity<<"\\n\\n";
     Series d{"Demand",{}},s{"Supply",{}},w{"Revenue",{}};
     for(double p=0;p<=120;p+=1) {d.points.push_back({p,demand(p,da,db)});s.points.push_back({p,supply(p,sa,sb)});w.points.push_back({p,p*demand(p,da,db)});}
     saveSvg("task3_market.svg","Demand and supply",{d,s});
@@ -163,7 +163,7 @@ void task4(std::ofstream& out,const std::map<std::string,double>& data) {
         if(y>0&&utility(x,y,alpha,beta)>bestU) {bestU=utility(x,y,alpha,beta);bestX=x;}
     }
     double bestY=(income-p1*bestX)/p2;
-    out<<"TASK 4\n Optimal x1 = "<<x1<<"\n Optimal x2 = "<<x2<<"\n Maximum utility = "<<u<<"\n Lagrange multiplier = "<<lambda<<"\n MU1/p1 = "<<alpha*u/(x1*p1)<<"\n MU2/p2 = "<<beta*u/(x2*p2)<<"\n Numeric optimum x1 = "<<bestX<<", x2 = "<<bestY<<", utility = "<<bestU<<"\n New x1 = "<<nx1<<"\n New x2 = "<<nx2<<"\n New utility = "<<nu<<"\n Change x1 = "<<(nx1/x1-1)*100<<"%\n Change x2 = "<<(nx2/x2-1)*100<<"%\n Change utility = "<<(nu/u-1)*100<<"%\n\n";
+    double mrs=(alpha/beta)*(x2/x1);\n    out<<"TASK 4\\n Optimal x1 = "<<x1<<"\\n Optimal x2 = "<<x2<<"\\n Maximum utility = "<<u<<"\\n Lagrange multiplier = "<<lambda<<"\\n MU1/p1 = "<<alpha*u/(x1*p1)<<"\\n MU2/p2 = "<<beta*u/(x2*p2)<<"\\n MRS = "<<mrs<<", price ratio = "<<p1/p2<<"\\n Demand x1(D) = "<<alpha/total<<"*D/p1\\n Demand x2(D) = "<<beta/total<<"*D/p2\\n Income elasticity for both goods = 1\\n Numeric optimum x1 = "<<bestX<<", x2 = "<<bestY<<", utility = "<<bestU<<"\\n New x1 = "<<nx1<<"\\n New x2 = "<<nx2<<"\\n New utility = "<<nu<<"\\n Change x1 = "<<(nx1/x1-1)*100<<"%\\n Change x2 = "<<(nx2/x2-1)*100<<"%\\n Change utility = "<<(nu/u-1)*100<<"%\\n\\n";
     Series budget{"Budget",{}},low{"0.7 U*",{}},middle{"U*",{}},high{"1.3 U*",{}};
     double xmax=income/p1;
     for(double x=1;x<=xmax;x+=2) {
