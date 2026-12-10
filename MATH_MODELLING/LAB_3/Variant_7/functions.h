@@ -4,6 +4,7 @@
 #include <string>
 #include <cmath>
 #include <iomanip>
+#include <stdexcept>
 #include "functions_declarations.h"
 
 double getValue(std::string key) {
@@ -16,12 +17,12 @@ double getValue(std::string key) {
     return 0;
 }
 
-double y1(double x) {
-    return getValue("a0")+getValue("a1")*x-getValue("a2")*x*x;
+double y1(double x,double a0,double a1,double a2) {
+    return a0+a1*x-a2*x*x;
 }
 
-double production(double k,double l) {
-    return getValue("A")*pow(k,getValue("alpha"))*pow(l,getValue("beta"));
+double production(double k,double l,double a,double alpha,double beta) {
+    return a*pow(k,alpha)*pow(l,beta);
 }
 
 double demand(double p) {
@@ -32,20 +33,20 @@ double supply(double p) {
     return getValue("supply_a")+getValue("supply_b")*p;
 }
 
-double utility(double x,double y) {
-    return pow(x,getValue("utility_alpha"))*pow(y,getValue("utility_beta"));
+double utility(double x,double y,double alpha,double beta) {
+    return pow(x,alpha)*pow(y,beta);
 }
 
-double torn1(double d) {
-    return getValue("torn_a")*d/(d+getValue("torn_e"));
+double torn1(double d,double a,double e) {
+    return a*d/(d+e);
 }
 
-double torn2(double d) {
-    return getValue("torn_b")*(d-getValue("torn_f"))/(d+getValue("torn_g"));
+double torn2(double d,double b,double f,double g) {
+    return b*(d-f)/(d+g);
 }
 
-double torn3(double d) {
-    return getValue("torn_c")*d*(d-getValue("torn_h"))/(d+getValue("torn_k"));
+double torn3(double d,double c,double h,double k) {
+    return c*d*(d-h)/(d+k);
 }
 
 void saveGraph(std::string name,std::string title,double x[],double y[],int count) {
@@ -82,9 +83,10 @@ void prepare() {
 
 void foo1() {
     double x0=getValue("x0");
+    double a0=getValue("a0");
     double a1=getValue("a1");
     double a2=getValue("a2");
-    double y=y1(x0);
+    double y=y1(x0,a0,a1,a2);
     double derivative=a1-2*a2*x0;
     double elasticity=derivative*x0/y;
     double xmax=a1/(2*a2);
@@ -99,13 +101,13 @@ void foo1() {
     csv<<"change,exact,prediction\n";
     double changes[3]={0.01,0.05,0.10};
     for(int i=0;i<3;i++) {
-        double exact=(y1(x0*(1+changes[i]))-y)/y*100;
+        double exact=(y1(x0*(1+changes[i]),a0,a1,a2)-y)/y*100;
         csv<<changes[i]<<","<<exact<<","<<elasticity*changes[i]*100<<"\n";
     }
     double x[101],values[101];
     for(int i=0;i<=100;i++) {
         x[i]=i*0.2;
-        values[i]=y1(x[i]);
+        values[i]=y1(x[i],a0,a1,a2);
     }
     saveGraph("task1.svg","Function y(x)",x,values,101);
 }
@@ -116,7 +118,7 @@ void foo2() {
     double beta=getValue("beta");
     double k0=getValue("K0");
     double l0=getValue("L0");
-    double x0=production(k0,l0);
+    double x0=production(k0,l0,a,alpha,beta);
     double marginalK=alpha*x0/k0;
     double marginalL=beta*x0/l0;
     double newL=l0*(1+getValue("labor_change_percent")/100);
@@ -189,11 +191,11 @@ void foo4() {
     double total=alpha+beta;
     double x1=alpha/total*income/p1;
     double x2=beta/total*income/p2;
-    double u=utility(x1,x2);
+    double u=utility(x1,x2,alpha,beta);
     double bestX=0,bestU=0;
     for(double x=0.1;x<income/p1;x+=0.1) {
         double y=(income-p1*x)/p2;
-        double current=utility(x,y);
+        double current=utility(x,y,alpha,beta);
         if(current>bestU) {
             bestU=current;
             bestX=x;
@@ -239,9 +241,9 @@ void foo5() {
     for(int i=0;i<12;i++) {
         double d=100+i*20;
         x[i]=d;
-        v1[i]=torn1(d);
-        v2[i]=torn2(d);
-        v3[i]=torn3(d);
+        v1[i]=torn1(d,getValue("torn_a"),e);
+        v2[i]=torn2(d,getValue("torn_b"),f,g);
+        v3[i]=torn3(d,getValue("torn_c"),h,k);
         double e1=e/(d+e);
         double e2=d*(f+g)/((d-f)*(d+g));
         double e3=1+d/(d-h)-d/(d+k);
