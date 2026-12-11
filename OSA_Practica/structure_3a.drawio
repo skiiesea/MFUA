@@ -1,2 +1,53 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<mxfile host="app.diagrams.net" modified="2026-12-11T00:00:00.000Z" agent="ChatGPT" version="24.7.17" type="device"><diagram id="org1" name="Структура ОАО Лен"><mxGraphModel dx="1600" dy="900" grid="1" gridSize="10" page="1" pageScale="1" pageWidth="1650" pageHeight="850"><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="title" value="Организационная структура управления ОАО Лен" style="text;html=1;align=center;fontStyle=1;fontSize=20;" vertex="1" parent="1"><mxGeometry x="520" y="20" width="600" height="50" as="geometry"/></mxCell><mxCell id="ceo" value="Генеральный директор" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe599;strokeColor=#bf9000;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="650" y="100" width="340" height="60" as="geometry"/></mxCell><mxCell id="strategy" value="Группа стратегического планирования&#xa;Маркетинг, производство, персонал, финансы&#xa;Информационно-вычислительный центр" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fce5cd;strokeColor=#d79b00;" vertex="1" parent="1"><mxGeometry x="40" y="210" width="360" height="100" as="geometry"/></mxCell><mxCell id="m" value="Заместитель по маркетингу&#xa;Отдел маркетинга&#xa;Отдел снабжения&#xa;Торгово-выставочный центр&#xa;Художественная мастерская" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d9ead3;strokeColor=#6aa84f;" vertex="1" parent="1"><mxGeometry x="20" y="390" width="280" height="210" as="geometry"/></mxCell><mxCell id="p" value="Заместитель по производству&#xa;Технический директор&#xa;Охрана труда и техника безопасности&#xa;Начальник производства&#xa;Основные цехи" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d9ead3;strokeColor=#6aa84f;" vertex="1" parent="1"><mxGeometry x="330" y="390" width="280" height="210" as="geometry"/></mxCell><mxCell id="f" value="Заместитель по финансам&#xa;Планово-экономический отдел&#xa;Финансовый отдел&#xa;Бухгалтерия" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d9ead3;strokeColor=#6aa84f;" vertex="1" parent="1"><mxGeometry x="640" y="390" width="280" height="180" as="geometry"/></mxCell><mxCell id="hr" value="Заместитель по персоналу&#xa;Отдел кадров&#xa;Повышение квалификации&#xa;Социальное развитие&#xa;Общий отдел" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d9ead3;strokeColor=#6aa84f;" vertex="1" parent="1"><mxGeometry x="950" y="390" width="280" height="210" as="geometry"/></mxCell><mxCell id="a" value="Заместитель по АХО&#xa;Ремонтно-строительный участок&#xa;Транспортно-хозяйственный цех&#xa;Жилищно-коммунальный отдел&#xa;Охрана&#xa;Детские учреждения и столовая" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d9ead3;strokeColor=#6aa84f;" vertex="1" parent="1"><mxGeometry x="1260" y="390" width="300" height="240" as="geometry"/></mxCell><mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeColor=#666666;strokeWidth=1.5;" edge="1" parent="1" source="ceo" target="strategy"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeColor=#666666;strokeWidth=1.5;" edge="1" parent="1" source="ceo" target="m"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeColor=#666666;strokeWidth=1.5;" edge="1" parent="1" source="ceo" target="p"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeColor=#666666;strokeWidth=1.5;" edge="1" parent="1" source="ceo" target="f"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeColor=#666666;strokeWidth=1.5;" edge="1" parent="1" source="ceo" target="hr"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeColor=#666666;strokeWidth=1.5;" edge="1" parent="1" source="ceo" target="a"><mxGeometry relative="1" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>
+<mxfile host="app.diagrams.net" modified="2026-12-11T09:00:00.000Z" agent="ChatGPT" version="24.7.17" type="device">
+  <diagram id="org1" name="Структура ОАО Лен">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" page="1" pageScale="1" pageWidth="1600" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Организационная структура управления ОАО «Лен»" style="text;html=1;align=center;verticalAlign=middle;fontStyle=1;fontSize=20;" vertex="1" parent="1">
+          <mxGeometry x="450" y="20" width="700" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="ceo" value="Генеральный директор" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe599;strokeColor=#bf9000;fontStyle=1;fontSize=16;" vertex="1" parent="1">
+          <mxGeometry x="630" y="100" width="340" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="strategy" value="Группа стратегического планирования&#xa;Специалисты по маркетингу, производству, персоналу и финансам&#xa;Информационно-вычислительный центр" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fce5cd;strokeColor=#d79b00;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="30" y="230" width="340" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="m" value="Заместитель по маркетингу&#xa;Отдел маркетинга&#xa;Отдел снабжения&#xa;Торгово-выставочный центр&#xa;Художественная мастерская" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d9ead3;strokeColor=#6aa84f;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="30" y="430" width="280" height="190" as="geometry"/>
+        </mxCell>
+        <mxCell id="p" value="Заместитель по производству&#xa;Технический директор&#xa;Охрана труда и техника безопасности&#xa;Начальник производства&#xa;Основные цехи" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d9ead3;strokeColor=#6aa84f;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="340" y="430" width="280" height="190" as="geometry"/>
+        </mxCell>
+        <mxCell id="f" value="Заместитель по финансам&#xa;Планово-экономический отдел&#xa;Финансовый отдел&#xa;Бухгалтерия" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d9ead3;strokeColor=#6aa84f;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="650" y="430" width="280" height="160" as="geometry"/>
+        </mxCell>
+        <mxCell id="hr" value="Заместитель по персоналу&#xa;Отдел кадров&#xa;Повышение квалификации&#xa;Социальное развитие&#xa;Общий отдел" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d9ead3;strokeColor=#6aa84f;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="960" y="430" width="280" height="190" as="geometry"/>
+        </mxCell>
+        <mxCell id="admin" value="Заместитель по АХО&#xa;Ремонтно-строительный участок&#xa;Транспортно-хозяйственный цех&#xa;Жилищно-коммунальный отдел&#xa;Охрана&#xa;Детские учреждения и столовая" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d9ead3;strokeColor=#6aa84f;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1270" y="430" width="300" height="220" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeColor=#666666;strokeWidth=1.5;" edge="1" parent="1" source="ceo" target="strategy">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeColor=#666666;strokeWidth=1.5;" edge="1" parent="1" source="ceo" target="m">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeColor=#666666;strokeWidth=1.5;" edge="1" parent="1" source="ceo" target="p">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeColor=#666666;strokeWidth=1.5;" edge="1" parent="1" source="ceo" target="f">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeColor=#666666;strokeWidth=1.5;" edge="1" parent="1" source="ceo" target="hr">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;strokeColor=#666666;strokeWidth=1.5;" edge="1" parent="1" source="ceo" target="admin">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
