@@ -200,10 +200,10 @@ void solve_task2(const Task2Params& p, std::vector<ComparisonRow>& cmp) {
 
     std::cout << "\n=== Task 2: Two-factor function X = A * K^alpha * L^beta ===\n";
     std::cout << "  X0 = " << X0 << ", alpha + beta = " << (p.alpha + p.beta) << " (>1, increasing returns to scale)\n";
-    std::cout << "  X/K = " << avg_K << ", dF/dK = " << marg_K_an << " (отношение = " << (avg_K / marg_K_an) << ")\n";
-    std::cout << "  X/L = " << avg_L << ", dF/dL = " << marg_L_an << " (отношение = " << (avg_L / marg_L_an) << ")\n";
+    std::cout << "  X/K = " << avg_K << ", dF/dK = " << marg_K_an << " (ratio = " << (avg_K / marg_K_an) << ")\n";
+    std::cout << "  X/L = " << avg_L << ", dF/dL = " << marg_L_an << " (ratio = " << (avg_L / marg_L_an) << ")\n";
     std::cout << "  S_K = " << S_K_an << ", S_L = " << S_L_an << ", capital-labor ratio k = " << k_ratio << "\n";
-    std::cout << "  При dL = " << p.delta_L_pct << "%: dK exact = " << dK_exact << ", dK approx. = " << dK_approx << "\n";
+    std::cout << "  For dL = " << p.delta_L_pct << "%: dK exact = " << dK_exact << ", dK approx. = " << dK_approx << "\n";
 
     std::ofstream iso("tables/task2_isoquants.csv");
     iso << "L,K_08X0,K_X0,K_12X0\n";
@@ -261,11 +261,11 @@ void solve_task3(const Task3Params& p, std::vector<ComparisonRow>& cmp) {
     std::cout << "  s(p0) = " << s0 << ", E_p(s) = " << es_an << "\n";
     std::cout << "  Maximum revenue: p* = " << -p.d0 / (2.0 * p.d1)
               << ", w_max = " << w_fn(-p.d0 / (2.0 * p.d1)) << "\n";
-    std::cout << "  Equilibrium: p_равн (analytical) = " << p_eq_an
-              << ", p_равн (bisection) = " << p_eq_num
+    std::cout << "  Equilibrium: p_equilibrium (analytical) = " << p_eq_an
+              << ", p_equilibrium (bisection) = " << p_eq_num
               << ", d = s = " << d_eq << "\n";
-    std::cout << "  Elasticities at equilibrium: спрос = " << ed_eq
-              << ", предложение = " << es_eq << "\n";
+    std::cout << "  Elasticities at equilibrium: demand = " << ed_eq
+              << ", supply = " << es_eq << "\n";
 
     std::ofstream mkt("tables/task3_market.csv");
     mkt << "p,d,s,w\n";
@@ -275,9 +275,9 @@ void solve_task3(const Task3Params& p, std::vector<ComparisonRow>& cmp) {
         mkt << price << "," << d_fn(price) << "," << s_fn(price) << "," << w_fn(price) << "\n";
     }
 
-    add_comparison(cmp, "Task 3", "p_равн", p_eq_an, p_eq_num);
-    add_comparison(cmp, "Task 3", "E_p(d) при p0", ed_an, ed_num_p0);
-    add_comparison(cmp, "Task 3", "E_p(s) при p0", es_an, es_num_p0);
+    add_comparison(cmp, "Task 3", "p_equilibrium", p_eq_an, p_eq_num);
+    add_comparison(cmp, "Task 3", "E_p(d) at p0", ed_an, ed_num_p0);
+    add_comparison(cmp, "Task 3", "E_p(s) at p0", es_an, es_num_p0);
 }
 
 void solve_task4(const Task4Params& p, std::vector<ComparisonRow>& cmp) {
