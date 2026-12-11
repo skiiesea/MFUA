@@ -146,34 +146,34 @@ void solve_task1(const Task1Params& p, std::vector<ComparisonRow>& cmp) {
     double e_num_central = dy0_num * p.x0 / y0;
     double x_max = p.a1 / (2.0 * p.a2);
 
-    std::cout << "\n=== Задание 1: Функция урожайности ===\n";
+    std::cout << "\n=== Task 1: Yield function ===\n";
     std::cout << "  y(x0) = " << y0 << ", y'(x0) = " << dy0_analytic
               << ", E_x(y) = " << e_analytic << "\n";
-    std::cout << "  Точка максимума: x_max = " << x_max << "\n";
+    std::cout << "  Maximum point: x_max = " << x_max << "\n";
 
-    std::cout << "  Относительное изменение при росте x на 1%, 5%, 10%:\n";
+    std::cout << "  Relative change when x increases by 1%, 5%, 10%:\n";
     for (double pct : {1.0, 5.0, 10.0}) {
         double d = pct / 100.0;
         double exact_pct = (fn(p.x0 * (1.0 + d)) - y0) / y0 * 100.0;
         double approx_pct = e_analytic * pct;
-        std::cout << "    +" << pct << "%: точное = " << exact_pct
-                  << "%, по эластичности = " << approx_pct << "%\n";
+        std::cout << "    +" << pct << "%: exact = " << exact_pct
+                  << "%, by elasticity = " << approx_pct << "%\n";
     }
 
     std::ofstream conv("tables/task1_convergence.csv");
     conv << "delta,e_analytic,e_forward_diff,abs_err\n";
     conv << std::fixed << std::setprecision(8);
-    std::cout << "  Сходимость конечно-разностной эластичности:\n";
+    std::cout << "  Convergence of finite-difference elasticity:\n";
     for (double delta : {1e-1, 1e-2, 1e-3, 1e-4}) {
         double e_fwd = ((fn(p.x0 * (1.0 + delta)) - y0) / y0) / delta;
         double err = std::abs(e_fwd - e_analytic);
         std::cout << "    delta = " << std::scientific << std::setprecision(0) << delta
                   << std::fixed << std::setprecision(6)
-                  << " -> E_числ = " << e_fwd << " (погрешность = " << err << ")\n";
+                  << " -> E_numeric = " << e_fwd << " (error = " << err << ")\n";
         conv << delta << "," << e_analytic << "," << e_fwd << "," << err << "\n";
     }
 
-    add_comparison(cmp, "Задание 1", "E_x(y)", e_analytic, e_num_central);
+    add_comparison(cmp, "Task 1", "E_x(y)", e_analytic, e_num_central);
 }
 
 void solve_task2(const Task2Params& p, std::vector<ComparisonRow>& cmp) {
@@ -198,12 +198,12 @@ void solve_task2(const Task2Params& p, std::vector<ComparisonRow>& cmp) {
     double dK_exact = K_new_exact - p.K0;
     double dK_approx = S_K_an * std::abs(L_new - p.L0);
 
-    std::cout << "\n=== Задание 2: Двухфакторная функция X = A * K^alpha * L^beta ===\n";
-    std::cout << "  X0 = " << X0 << ", alpha + beta = " << (p.alpha + p.beta) << " (>1, возрастающая отдача)\n";
+    std::cout << "\n=== Task 2: Two-factor function X = A * K^alpha * L^beta ===\n";
+    std::cout << "  X0 = " << X0 << ", alpha + beta = " << (p.alpha + p.beta) << " (>1, increasing returns to scale)\n";
     std::cout << "  X/K = " << avg_K << ", dF/dK = " << marg_K_an << " (отношение = " << (avg_K / marg_K_an) << ")\n";
     std::cout << "  X/L = " << avg_L << ", dF/dL = " << marg_L_an << " (отношение = " << (avg_L / marg_L_an) << ")\n";
-    std::cout << "  S_K = " << S_K_an << ", S_L = " << S_L_an << ", фондовооруженность k = " << k_ratio << "\n";
-    std::cout << "  При dL = " << p.delta_L_pct << "%: dK точн. = " << dK_exact << ", dK прибл. = " << dK_approx << "\n";
+    std::cout << "  S_K = " << S_K_an << ", S_L = " << S_L_an << ", capital-labor ratio k = " << k_ratio << "\n";
+    std::cout << "  При dL = " << p.delta_L_pct << "%: dK exact = " << dK_exact << ", dK approx. = " << dK_approx << "\n";
 
     std::ofstream iso("tables/task2_isoquants.csv");
     iso << "L,K_08X0,K_X0,K_12X0\n";
@@ -225,9 +225,9 @@ void solve_task2(const Task2Params& p, std::vector<ComparisonRow>& cmp) {
         cp << mult << "," << L << "," << K << "\n";
     }
 
-    add_comparison(cmp, "Задание 2", "dF/dK", marg_K_an, marg_K_num);
-    add_comparison(cmp, "Задание 2", "dF/dL", marg_L_an, marg_L_num);
-    add_comparison(cmp, "Задание 2", "S_K (MRTS)", S_K_an, S_K_num);
+    add_comparison(cmp, "Task 2", "dF/dK", marg_K_an, marg_K_num);
+    add_comparison(cmp, "Task 2", "dF/dL", marg_L_an, marg_L_num);
+    add_comparison(cmp, "Task 2", "S_K (MRTS)", S_K_an, S_K_num);
 }
 
 void solve_task3(const Task3Params& p, std::vector<ComparisonRow>& cmp) {
@@ -254,17 +254,17 @@ void solve_task3(const Task3Params& p, std::vector<ComparisonRow>& cmp) {
     double ed_eq = -p_eq_num * p.d1 / d_eq;
     double es_eq = p_eq_num * p.s1 / d_eq;
 
-    std::cout << "\n=== Задание 3: Спрос, предложение и выручка ===\n";
+    std::cout << "\n=== Task 3: Demand, supply and revenue ===\n";
     std::cout << "  d(p0) = " << d0 << ", E_p(d) = " << ed_an << "\n";
     std::cout << "  w(p0) = " << w0 << ", w'(p0) = " << dw0 << "\n";
-    std::cout << "  При росте цены на 5%: dw/w = " << w_inc_pct << "%\n";
+    std::cout << "  With a 5% price increase: dw/w = " << w_inc_pct << "%\n";
     std::cout << "  s(p0) = " << s0 << ", E_p(s) = " << es_an << "\n";
-    std::cout << "  Максимальная выручка: p* = " << -p.d0 / (2.0 * p.d1)
+    std::cout << "  Maximum revenue: p* = " << -p.d0 / (2.0 * p.d1)
               << ", w_max = " << w_fn(-p.d0 / (2.0 * p.d1)) << "\n";
-    std::cout << "  Равновесие: p_равн (аналит.) = " << p_eq_an
-              << ", p_равн (бисекция) = " << p_eq_num
+    std::cout << "  Equilibrium: p_равн (analytical) = " << p_eq_an
+              << ", p_равн (bisection) = " << p_eq_num
               << ", d = s = " << d_eq << "\n";
-    std::cout << "  Эластичности в равновесии: спрос = " << ed_eq
+    std::cout << "  Elasticities at equilibrium: спрос = " << ed_eq
               << ", предложение = " << es_eq << "\n";
 
     std::ofstream mkt("tables/task3_market.csv");
@@ -275,9 +275,9 @@ void solve_task3(const Task3Params& p, std::vector<ComparisonRow>& cmp) {
         mkt << price << "," << d_fn(price) << "," << s_fn(price) << "," << w_fn(price) << "\n";
     }
 
-    add_comparison(cmp, "Задание 3", "p_равн", p_eq_an, p_eq_num);
-    add_comparison(cmp, "Задание 3", "E_p(d) при p0", ed_an, ed_num_p0);
-    add_comparison(cmp, "Задание 3", "E_p(s) при p0", es_an, es_num_p0);
+    add_comparison(cmp, "Task 3", "p_равн", p_eq_an, p_eq_num);
+    add_comparison(cmp, "Task 3", "E_p(d) при p0", ed_an, ed_num_p0);
+    add_comparison(cmp, "Task 3", "E_p(s) при p0", es_an, es_num_p0);
 }
 
 void solve_task4(const Task4Params& p, std::vector<ComparisonRow>& cmp) {
@@ -304,12 +304,12 @@ void solve_task4(const Task4Params& p, std::vector<ComparisonRow>& cmp) {
     double x2_new = (p.beta / (p.alpha + p.beta)) * (D_new / p.p2);
     double u_new = util(x1_new, x2_new);
 
-    std::cout << "\n=== Задание 4: Модель поведения потребителя ===\n";
-    std::cout << "  Оптимум (аналит.): x1* = " << x1_an << ", x2* = " << x2_an
+    std::cout << "\n=== Task 4: Consumer behavior model ===\n";
+    std::cout << "  Optimum (analytical): x1* = " << x1_an << ", x2* = " << x2_an
               << ", u* = " << u_an << ", lambda = " << lambda << "\n";
-    std::cout << "  Оптимум (золотое сечение): x1* = " << x1_num << ", x2* = " << x2_num
+    std::cout << "  Optimum (golden-section search): x1* = " << x1_num << ", x2* = " << x2_num
               << ", u* = " << u_num << "\n";
-    std::cout << "  После изменения (+20% p1, +10% D): x1' = " << x1_new
+    std::cout << "  After the change (+20% p1, +10% D): x1' = " << x1_new
               << " (" << ((x1_new - x1_an) / x1_an * 100.0) << "%), x2' = " << x2_new
               << " (" << ((x2_new - x2_an) / x2_an * 100.0) << "%), u' = " << u_new
               << " (" << ((u_new - u_an) / u_an * 100.0) << "%)\n";
@@ -336,9 +336,9 @@ void solve_task4(const Task4Params& p, std::vector<ComparisonRow>& cmp) {
         eng << d_val << "," << x1_val << "\n";
     }
 
-    add_comparison(cmp, "Задание 4", "x1*", x1_an, x1_num);
-    add_comparison(cmp, "Задание 4", "x2*", x2_an, x2_num);
-    add_comparison(cmp, "Задание 4", "u*", u_an, u_num);
+    add_comparison(cmp, "Task 4", "x1*", x1_an, x1_num);
+    add_comparison(cmp, "Task 4", "x2*", x2_an, x2_num);
+    add_comparison(cmp, "Task 4", "u*", u_an, u_num);
 }
 
 void solve_task5(const Task5Params& p, std::vector<ComparisonRow>& cmp) {
@@ -350,7 +350,7 @@ void solve_task5(const Task5Params& p, std::vector<ComparisonRow>& cmp) {
     auto e2_an = [p](double D) { return (p.g + p.f) * D / ((D + p.g) * (D - p.f)); };
     auto e3_an = [p](double D) { return 1.0 + D * (p.h + p.k) / ((D - p.h) * (D + p.k)); };
 
-    std::cout << "\n=== Задание 5: Функции спроса Торнквиста ===\n";
+    std::cout << "\n=== Task 5: Tornqvist demand functions ===\n";
     for (double D : {120.0, 180.0, 240.0}) {
         double v1 = y1(D), v2 = y2(D), v3 = y3(D);
         double E1 = e1_an(D), E2 = e2_an(D), E3 = e3_an(D);
@@ -363,15 +363,15 @@ void solve_task5(const Task5Params& p, std::vector<ComparisonRow>& cmp) {
 
         if (D == 120.0 || D == 240.0) {
             double tot = v1 + v2 + v3;
-            std::cout << "    Доли в сумме (y1+y2+y3=" << tot << "): "
+            std::cout << "    Shares in total (y1+y2+y3=" << tot << "): "
                       << (v1 / tot * 100.0) << "%, "
                       << (v2 / tot * 100.0) << "%, "
                       << (v3 / tot * 100.0) << "%\n";
         }
         if (D == 120.0) {
-            add_comparison(cmp, "Задание 5", "E1 (D=120)", E1, E1n);
-            add_comparison(cmp, "Задание 5", "E2 (D=120)", E2, E2n);
-            add_comparison(cmp, "Задание 5", "E3 (D=120)", E3, E3n);
+            add_comparison(cmp, "Task 5", "E1 (D=120)", E1, E1n);
+            add_comparison(cmp, "Task 5", "E2 (D=120)", E2, E2n);
+            add_comparison(cmp, "Task 5", "E3 (D=120)", E3, E3n);
         }
     }
 
@@ -404,13 +404,13 @@ void save_comparison_table(const std::string& path, const std::vector<Comparison
     std::ofstream out(path);
     out << "task,metric,analytic,numeric,abs_err,rel_err_pct\n";
     out << std::fixed << std::setprecision(8);
-    std::cout << "\n=== Сводная таблица погрешностей ===\n";
+    std::cout << "\n=== Summary of errors ===\n";
     for (const auto& r : rows) {
         out << r.task << "," << r.metric << "," << r.analytic << ","
             << r.numeric << "," << r.abs_err << "," << r.rel_err_pct << "\n";
         std::cout << "  " << r.task << " | " << r.metric
-                  << " | аналит=" << r.analytic
-                  << " | прогр=" << r.numeric
-                  << " | отн.погр=" << r.rel_err_pct << "%\n";
+                  << " | analytic=" << r.analytic
+                  << " | numeric=" << r.numeric
+                  << " | relative error=" << r.rel_err_pct << "%\n";
     }
 }
