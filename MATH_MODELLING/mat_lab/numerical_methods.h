@@ -4,49 +4,23 @@
 #include <vector>
 
 struct Task1Params {
-    double a;
-    double b;
-    double x0;
+    double a0, a1, a2, x0;
 };
 
 struct Task2Params {
-    double A;
-    double alpha;
-    double beta;
-    double K0;
-    double L0;
-    double delta_L_pct;
+    double A, alpha, beta, K0, L0, delta_L_pct;
 };
 
 struct Task3Params {
-    double d_coef;
-    double d_pow;
-    double s_coef;
-    double s_pow;
-    double p0;
-    double p_low;
-    double p_high;
+    double d0, d1, s0, s1, p0, p_low, p_high;
 };
 
 struct Task4Params {
-    double alpha;
-    double beta;
-    double p1;
-    double p2;
-    double D;
-    double p1_inc_pct;
-    double D_inc_pct;
+    double alpha, beta, p1, p2, D, p1_inc_pct, D_inc_pct;
 };
 
 struct Task5Params {
-    double a;
-    double e;
-    double b;
-    double f;
-    double g;
-    double c;
-    double h;
-    double k;
+    double a, e, b, f, g, c, h, k;
 };
 
 struct InputData {
@@ -68,11 +42,9 @@ struct ComparisonRow {
 
 InputData load_input_data(const std::string& path);
 void validate_input_data(const InputData& data);
-
 double bisection_root(const std::function<double(double)>& f, double a, double b, double eps = 1e-6);
 double central_diff(const std::function<double(double)>& f, double x, double h = 1e-5);
 double golden_section_max(const std::function<double(double)>& f, double a, double b, double eps = 1e-6);
-
 void solve_task1(const Task1Params& p, std::vector<ComparisonRow>& cmp);
 void solve_task2(const Task2Params& p, std::vector<ComparisonRow>& cmp);
 void solve_task3(const Task3Params& p, std::vector<ComparisonRow>& cmp);
