@@ -1,5 +1,5 @@
-# Вариант 7 - Лабораторная работа №3
-# Формат: ключ и числовые параметры через пробел
+# Variant 7 - Laboratory Work No. 3
+# Format: key followed by numeric parameters separated by spaces
 
 task1_quadratic 27.0 15.0 0.5 9.0
 task2_cobb 1.15 0.38 0.62 450.0 55.0 -2.0
