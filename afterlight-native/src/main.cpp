@@ -479,6 +479,22 @@ int RunSelfTests() {
 
     {
         std::ofstream legacy(testPath, std::ios::trunc);
+        legacy << "AFTERLIGHT6\n"
+               << "0 1.8 -18 0 -0.1 3 2 1 1 90 80 70 60 1 1 0 2 1 1 0 0.28 0 0\n"
+               << "1 1 1 1 1 1 1 1 0\n";
+    }
+    Player version6Player;
+    std::array<Pickup, 9> version6Pickups{};
+    LoadGame(version6Player, version6Pickups, testPath);
+    check(version6Player.radioLogFound && version6Player.hasSpareFuse &&
+          !version6Player.secondRadioLogFound,
+          "version 6 story progress remains compatible");
+    check(version6Player.wetness == 0.0f,
+          "version 6 saves default clothing wetness to dry");
+    std::remove(testPath);
+
+    {
+        std::ofstream legacy(testPath, std::ios::trunc);
         legacy << "AFTERLIGHT4\n"
                << "0 1.8 -18 0 -0.1 3 2 1 1 90 80 70 60 1 1 0 2 1\n"
                << "1 1 1 1 1 1 1 1\n";
@@ -567,6 +583,10 @@ int RunSelfTests() {
     stormTest.wetness = 40.0f;
     check(ColdDamageRate(stormTest) == 0.0f,
           "dry clothing prevents cold damage");
+    stormTest.position = {12.0f, 1.8f, 31.0f};
+    stormTest.raining = true;
+    check(std::abs(WetnessChangeRate(stormTest, false) - 7.0f) < 0.001f,
+          "exposed rain increases clothing wetness");
     stormTest.position = {0.0f, 1.8f, 31.0f};
     check(WetnessChangeRate(stormTest, false) < 0.0f,
           "station shelter dries clothing");
