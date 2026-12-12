@@ -557,6 +557,21 @@ int RunSelfTests() {
     stormTest.raining = false;
     check(std::abs(StaminaRecoveryRate(stormTest) - 19.0f) < 0.001f,
           "dry weather restores normal stamina recovery");
+    stormTest.wetness = 70.0f;
+    check(std::abs(StaminaRecoveryRate(stormTest) - 13.68f) < 0.01f,
+          "wet clothing reduces stamina recovery after rain");
+    stormTest.dayTime = 0.75f;
+    stormTest.wetness = 90.0f;
+    check(std::abs(ColdDamageRate(stormTest) - 0.6f) < 0.001f,
+          "very wet clothing causes cold damage at night");
+    stormTest.wetness = 40.0f;
+    check(ColdDamageRate(stormTest) == 0.0f,
+          "dry clothing prevents cold damage");
+    stormTest.position = {0.0f, 1.8f, 31.0f};
+    check(WetnessChangeRate(stormTest, false) < 0.0f,
+          "station shelter dries clothing");
+    check(WetnessChangeRate(stormTest, true) < WetnessChangeRate(stormTest, false),
+          "campfire dries clothing faster than shelter");
 
     return passed ? 0 : 1;
 }
