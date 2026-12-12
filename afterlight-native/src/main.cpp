@@ -41,6 +41,7 @@ struct Player {
     float health = 100.0f;
     float hunger = 100.0f;
     float thirst = 100.0f;
+    float wetness = 0.0f;
     float stamina = 100.0f;
     bool campfirePlaced = false;
     Vector3 campfirePosition{0.0f, 0.0f, 0.0f};
@@ -65,8 +66,20 @@ bool IsUnderStationRoof(Vector3 position) {
 }
 
 float StaminaRecoveryRate(const Player& player) {
-    // Rain chills an exposed survivor. The station interior blocks the weather penalty.
-    return player.raining && !IsUnderStationRoof(player.position) ? 8.0f : 19.0f;
+    const float rate = player.raining && !IsUnderStationRoof(player.position) ? 8.0f : 19.0f;
+    return player.wetness > 60.0f ? rate * 0.72f : rate;
+}
+
+float WetnessChangeRate(const Player& player, bool nearCampfire) {
+    if (player.raining && !IsUnderStationRoof(player.position)) return 7.0f;
+    if (nearCampfire) return -10.0f;
+    if (IsUnderStationRoof(player.position)) return -4.0f;
+    return -1.2f;
+}
+
+float ColdDamageRate(const Player& player) {
+    const bool night = std::sin(player.dayTime * 6.2831853f) <= 0.0f;
+    return night && player.wetness >= 85.0f ? 0.6f : 0.0f;
 }
 
 bool CanRestAtCampfire(const Player& player) {
@@ -285,7 +298,7 @@ void SaveGame(const Player& player, const std::array<Pickup, 9>& pickups,
               const char* path = "afterlight_save.txt") {
     std::ofstream file(path, std::ios::trunc);
     if (!file) return;
-    file << "AFTERLIGHT6\n"
+    file << "AFTERLIGHT7\n"
          << player.position.x << ' ' << player.position.y << ' ' << player.position.z << ' '
          << player.yaw << ' ' << player.pitch << ' '
          << player.wood << ' ' << player.stone << ' ' << player.berries << ' ' << player.cookedBerries << ' '
@@ -297,7 +310,7 @@ void SaveGame(const Player& player, const std::array<Pickup, 9>& pickups,
          << (player.hasSpareFuse ? 1 : 0) << ' '
          << (player.secondRadioLogFound ? 1 : 0) << ' '
          << player.dayTime << ' ' << player.weatherClock << ' '
-         << (player.raining ? 1 : 0) << '\n';
+         << (player.raining ? 1 : 0) << ' ' << player.wetness << '\n';
     for (const auto& pickup : pickups) file << (pickup.active ? 1 : 0) << ' ';
 }
 
@@ -313,7 +326,8 @@ void LoadGame(Player& player, std::array<Pickup, 9>& pickups,
     const bool version4Save = version == "AFTERLIGHT4";
     const bool version5Save = version == "AFTERLIGHT5";
     const bool version6Save = version == "AFTERLIGHT6";
-    if (!legacySave && !version3Save && !version4Save && !version5Save && !version6Save) return;
+    const bool version7Save = version == "AFTERLIGHT7";
+    if (!legacySave && !version3Save && !version4Save && !version5Save && !version6Save && !version7Save) return;
 
     Player loaded;
     int campfire = 0;
@@ -337,7 +351,8 @@ void LoadGame(Player& player, std::array<Pickup, 9>& pickups,
     }
     if (version4Save || version5Save || version6Save) file >> radioLog;
     if (version5Save || version6Save) file >> spareFuse >> secondRadioLog;
-    if (version6Save) file >> loaded.dayTime >> loaded.weatherClock >> raining;
+    if (version6Save || version7Save) file >> loaded.dayTime >> loaded.weatherClock >> raining;
+    if (version7Save) file >> loaded.wetness;
     if (!file) return;
 
     const auto finite = [](float value) { return std::isfinite(value); };
@@ -347,7 +362,7 @@ void LoadGame(Player& player, std::array<Pickup, 9>& pickups,
         !finite(loaded.thirst) || !finite(loaded.stamina) ||
         !finite(loaded.campfirePosition.x) || !finite(loaded.campfirePosition.y) ||
         !finite(loaded.campfirePosition.z) ||
-        !finite(loaded.dayTime) || !finite(loaded.weatherClock) ||
+        !finite(loaded.dayTime) || !finite(loaded.weatherClock) || !finite(loaded.wetness) ||
         std::abs(loaded.position.x) > WORLD_LIMIT || std::abs(loaded.position.z) > WORLD_LIMIT ||
         loaded.pitch < -1.35f || loaded.pitch > 1.35f ||
         loaded.wood < 0 || loaded.wood > 999 ||
@@ -366,6 +381,7 @@ void LoadGame(Player& player, std::array<Pickup, 9>& pickups,
         (raining != 0 && raining != 1) ||
         loaded.dayTime < 0.0f || loaded.dayTime >= 1.0f ||
         loaded.weatherClock < 0.0f || loaded.weatherClock > 85.0f ||
+        loaded.wetness < 0.0f || loaded.wetness > 100.0f ||
         std::abs(loaded.campfirePosition.x) > WORLD_LIMIT ||
         std::abs(loaded.campfirePosition.z) > WORLD_LIMIT) return;
 
@@ -424,6 +440,7 @@ int RunSelfTests() {
     original.dayTime = 0.82f;
     original.weatherClock = 41.5f;
     original.raining = true;
+    original.wetness = 63.0f;
     std::array<Pickup, 9> originalPickups{};
     for (auto& pickup : originalPickups) pickup.active = true;
     originalPickups[8].active = false;
@@ -440,6 +457,8 @@ int RunSelfTests() {
     check(std::abs(restored.dayTime - original.dayTime) < 0.001f &&
           std::abs(restored.weatherClock - original.weatherClock) < 0.001f &&
           restored.raining, "version 6 persists world time and weather");
+    check(std::abs(restored.wetness - 63.0f) < 0.001f,
+          "version 7 persists clothing wetness");
     std::remove(testPath);
 
     {
@@ -599,6 +618,9 @@ int main(int argc, char** argv) {
             player.weatherClock = 0.0f;
             player.raining = !player.raining;
         }
+        const bool nearWarmCampfire = player.campfirePlaced &&
+            DistanceXZ(player.position, player.campfirePosition) < 4.0f;
+        player.wetness = std::clamp(player.wetness + WetnessChangeRate(player, nearWarmCampfire) * dt, 0.0f, 100.0f);
         if (player.raining) {
             for (auto& drop : rainDrops) {
                 drop.y -= 19.0f * dt;
@@ -657,6 +679,7 @@ int main(int argc, char** argv) {
         player.thirst = std::max(0.0f, player.thirst - (player.raining ? 0.045f : 0.065f) * dt);
         if (player.hunger <= 0.0f || player.thirst <= 0.0f)
             player.health = std::max(0.0f, player.health - 2.0f * dt);
+        player.health = std::max(0.0f, player.health - ColdDamageRate(player) * dt);
         if (player.campfirePlaced && DistanceXZ(player.position, player.campfirePosition) < 4.0f)
             player.health = std::min(100.0f, player.health + 0.7f * dt);
 
@@ -893,7 +916,7 @@ int main(int argc, char** argv) {
 
         EndMode3D();
 
-        DrawRectangle(18, 18, 286, 112, Fade(Color{14, 20, 20, 255}, 0.82f));
+        DrawRectangle(18, 18, 286, 132, Fade(Color{14, 20, 20, 255}, 0.82f));
         DrawText("AFTERLIGHT", 32, 27, 23, RAYWHITE);
         DrawText(TextFormat("W %02i  S %02i  B %02i  COOKED %02i",
                  player.wood, player.stone, player.berries, player.cookedBerries),
@@ -910,7 +933,9 @@ int main(int argc, char** argv) {
         const bool shelteredFromRain = IsUnderStationRoof(player.position);
         DrawText(player.raining ? (shelteredFromRain ? "RAIN / SHELTER" : "RAIN / EXPOSED") : "DRY",
                  208, 101, 12, Color{183, 197, 193, 255});
-        DrawText(daylight > 0.25f ? "DAY" : "NIGHT", 208, 116, 12, Color{225, 214, 180, 255});
+        DrawText(TextFormat("WETNESS %02i%%", static_cast<int>(player.wetness)),
+                 208, 116, 12, player.wetness > 60.0f ? Color{193, 151, 111, 255} : Color{183, 197, 193, 255});
+        DrawText(daylight > 0.25f ? "DAY" : "NIGHT", 208, 132, 12, Color{225, 214, 180, 255});
 
         DrawLine(SCREEN_WIDTH / 2 - 8, SCREEN_HEIGHT / 2, SCREEN_WIDTH / 2 + 8,
                  SCREEN_HEIGHT / 2, Fade(RAYWHITE, 0.85f));
