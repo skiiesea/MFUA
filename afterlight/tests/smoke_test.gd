@@ -57,6 +57,30 @@ func _run_smoke_test() -> void:
 		return
 	if not _check(first_player.placed_campfires.size() == 1, "Campfire position was not recorded."):
 		return
+	first_player.time_of_day = 12.0
+	first_player.day_number = 1
+	first_player.hunger = 70.0
+	first_player.thirst = 70.0
+	if not _check(not first_player.rest_at_campfire(), "Daytime rest should be rejected."):
+		return
+	if not _check(first_player.day_number == 1 and is_equal_approx(first_player.time_of_day, 12.0), "Rejected daytime rest changed the clock."):
+		return
+	if not _check(is_equal_approx(first_player.hunger, 70.0) and is_equal_approx(first_player.thirst, 70.0), "Rejected daytime rest consumed survival resources."):
+		return
+
+	first_player.time_of_day = 22.0
+	first_player.hunger = 10.0
+	if not _check(not first_player.rest_at_campfire(), "Rest should be rejected when food is insufficient."):
+		return
+	if not _check(is_equal_approx(first_player.hunger, 10.0) and is_equal_approx(first_player.thirst, 70.0), "Rejected rest consumed survival resources."):
+		return
+
+	first_player.day_number = 1
+	first_player.time_of_day = 23.99
+	first_player._process(1.0)
+	if not _check(first_player.day_number == 2 and first_player.time_of_day < 1.0, "Clock did not advance the day at midnight."):
+		return
+
 	first_player.time_of_day = 22.0
 	first_player.day_number = 1
 	first_player.hunger = 70.0
