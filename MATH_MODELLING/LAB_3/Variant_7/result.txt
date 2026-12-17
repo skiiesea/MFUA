@@ -1,0 +1,33 @@
+Task 1
+y = 121.500000
+Elasticity = 0.444444
+Maximum x = 15.000000
+
+Task 2
+Production = 140.586450
+New capital = 465.080214
+
+Task 3
+Demand = 300.000000
+Supply = 300.000000
+Demand elasticity = 1.000000
+Supply elasticity = 0.700000
+Revenue = 18000.000000
+Revenue change = -0.250000%
+Equilibrium price = 60.000000
+Equilibrium quantity = 300.000000
+
+Task 4
+Optimal x1 = 195.000000
+Optimal x2 = 86.666667
+Maximum utility = 55693950000.000008
+Numerical x1 = 195.000000
+Numerical x2 = 86.666667
+Numerical utility = 55693950000.000015
+
+Task 5
+D = 120.000000: y1 = 13.846154, y2 = 33.970588, y3 = 4.531469, E1 = 0.076923, E2 = 0.208556, E3 = 2.827506
+Shares = 26.450100%, 64.893504%, 8.656396%
+D = 240.000000: y1 = 14.400000, y2 = 37.734375, y3 = 18.068441, E1 = 0.040000, E2 = 0.105978, E3 = 1.541998
+Shares = 20.511998%, 53.750515%, 25.737488%
+CSV and graph files saved.
