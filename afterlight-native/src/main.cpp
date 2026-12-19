@@ -391,7 +391,7 @@ void LoadGame(Player& player, std::array<Pickup, 9>& pickups,
         if (!(file >> value) || (value != 0 && value != 1)) return;
         activePickups[i] = value != 0;
     }
-    if (version5Save || version6Save) {
+    if (version5Save || version6Save || version7Save) {
         int value = 0;
         if (!(file >> value) || (value != 0 && value != 1)) return;
         activePickups[8] = value != 0;
