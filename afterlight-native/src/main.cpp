@@ -453,7 +453,7 @@ int RunSelfTests() {
           "version 5 story progress survives save/load");
     check(restored.cookedBerries == 4 && restored.wood == 3 && restored.stone == 2,
           "version 5 inventory survives save/load");
-    check(!restoredPickups[8].active, "version 6 saves the fuse pickup state");
+    check(!restoredPickups[8].active, "version 7 saves the fuse pickup state");
     check(std::abs(restored.dayTime - original.dayTime) < 0.001f &&
           std::abs(restored.weatherClock - original.weatherClock) < 0.001f &&
           restored.raining, "version 6 persists world time and weather");
