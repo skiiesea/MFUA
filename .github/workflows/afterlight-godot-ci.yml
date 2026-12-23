@@ -6,6 +6,7 @@ on:
       - codex/afterlight-godot
       - codex/afterlight-godot-campfire
       - codex/afterlight-godot-night-cycle
+      - codex/afterlight-godot-validation
     paths:
       - "afterlight/**"
       - ".github/workflows/afterlight-godot-ci.yml"
