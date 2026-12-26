@@ -350,7 +350,7 @@ void LoadGame(Player& player, std::array<Pickup, 9>& pickups,
              >> loaded.campfirePosition.z;
     }
     if (version4Save || version5Save || version6Save) file >> radioLog;
-    if (version5Save || version6Save) file >> spareFuse >> secondRadioLog;
+    if (version5Save || version6Save || version7Save) file >> spareFuse >> secondRadioLog;
     if (version6Save || version7Save) file >> loaded.dayTime >> loaded.weatherClock >> raining;
     if (version7Save) file >> loaded.wetness;
     if (!file) return;
