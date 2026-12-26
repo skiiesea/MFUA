@@ -450,15 +450,15 @@ int RunSelfTests() {
     std::array<Pickup, 9> restoredPickups{};
     LoadGame(restored, restoredPickups, testPath);
     check(restored.hasSpareFuse && restored.secondRadioLogFound && restored.radioLogFound,
-          "version 5 story progress survives save/load");
+          "version 7 story progress survives save/load");
     check(restored.cookedBerries == 4 && restored.wood == 3 && restored.stone == 2,
-          "version 5 inventory survives save/load");
-    check(!restoredPickups[8].active, "version 7 saves the fuse pickup state");
+          "version 7 inventory survives save/load");
+    check(!restoredPickups[8].active, "version 7 persists the fuse pickup state");
     check(std::abs(restored.dayTime - original.dayTime) < 0.001f &&
           std::abs(restored.weatherClock - original.weatherClock) < 0.001f &&
-          restored.raining, "version 6 persists world time and weather");
+          restored.raining, "version 7 persists world time and weather");
     check(std::abs(restored.wetness - 63.0f) < 0.001f,
-          "version 7 persists clothing wetness");
+          "version 7 round-trips clothing wetness");
     std::remove(testPath);
 
     {
