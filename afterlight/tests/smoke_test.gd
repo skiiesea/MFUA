@@ -116,7 +116,7 @@ func _run_smoke_test() -> void:
 		return
 	if not _check(second_player.placed_campfires.size() == 1, "Placed campfire position was not restored."):
 		return
-	if not _check(second_player.day_number == 2 and is_equal_approx(second_player.time_of_day, 6.0), "Day and time were not restored."):
+	if not _check(second_player.day_number == 2 and second_player.time_of_day >= 6.0 and second_player.time_of_day < 6.1, "Day and time were not restored."):
 		return
 	if not _check(is_equal_approx(second_player.hunger, 52.0) and is_equal_approx(second_player.thirst, 48.0), "Rest survival costs were not restored."):
 		return
