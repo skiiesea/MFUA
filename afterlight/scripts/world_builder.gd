@@ -73,7 +73,7 @@ func _create_environment() -> void:
 func apply_time_of_day(hour: float) -> void:
 	if world_environment_data == null or sun_light == null:
 		return
-	var daylight := clampf(sinf((hour - 6.0) / 12.0 * PI), 0.0, 1.0)
+	var daylight := clampf(sin((hour - 6.0) / 12.0 * PI), 0.0, 1.0)
 	var night_background := Color(0.025, 0.045, 0.075)
 	var day_background := Color(0.34, 0.48, 0.52)
 	world_environment_data.background_color = night_background.lerp(day_background, daylight)
