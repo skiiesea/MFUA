@@ -480,6 +480,24 @@ int RunSelfTests() {
 
     {
         std::ofstream legacy(testPath, std::ios::trunc);
+        legacy << "AFTERLIGHT7\\n"
+               << "0 1.8 -18 0 -0.1 3 2 1 1 90 80 70 60 1 1 0 2 1 1 0 0.28 0 0 63\\n"
+               << "1 1 1 1 1 1 1 1 0\\n";
+    }
+    Player version7Player;
+    std::array<Pickup, 9> version7Pickups{};
+    LoadGame(version7Player, version7Pickups, testPath);
+    check(version7Player.radioLogFound && version7Player.hasSpareFuse &&
+          !version7Player.secondRadioLogFound,
+          "version 7 story progress remains compatible");
+    check(std::abs(version7Player.wetness - 63.0f) < 0.001f &&
+          version7Player.bodyTemperature == 37.0f,
+          "version 7 wetness loads with default body temperature");
+    check(!version7Pickups[8].active, "version 7 fuse pickup state remains compatible");
+    std::remove(testPath);
+
+    {
+        std::ofstream legacy(testPath, std::ios::trunc);
         legacy << "AFTERLIGHT5\n"
                << "0 1.8 -18 0 -0.1 3 2 1 1 90 80 70 60 1 1 0 2 1 1 0\n"
                << "1 1 1 1 1 1 1 1 0\n";
